@@ -7,9 +7,9 @@ import { cleanName, readJson, validId, type DriveClient } from '../services/driv
 const manage = new Hono<AppEnv>();
 manage.use('*', requireAdmin);
 manage.use('*', async (c, next) => { await c.get('drive').writable(); await next(); });
-interface Body { path?: unknown; name?: unknown; id?: unknown; ids?: unknown; to?: unknown; reuse?: unknown }
+interface Body { path?: unknown; folderId?: unknown; name?: unknown; id?: unknown; ids?: unknown; to?: unknown; reuse?: unknown }
 manage.post('/folder', async c => {
-  const client = c.get('drive'), body = await readJson<Body>(c.req.raw), { folder } = await client.folderAt(body.path), name = cleanName(body.name);
+  const client = c.get('drive'), body = await readJson<Body>(c.req.raw), { folder } = await client.folderAt(body.path, body.folderId), name = cleanName(body.name);
   if (body.reuse === true) {
     const page = await client.list([folder.id], `name = '${name.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`, '', 'name', 2);
     if (page.files.length === 1 && page.files[0].mimeType === FOLDER_MIME) return c.json({ folder: page.files[0], existed: true });
@@ -19,7 +19,7 @@ manage.post('/folder', async c => {
   client.invalidateFolder(folder.id); return c.json({ folder: created, existed: false }, 201);
 });
 manage.patch('/rename', async c => {
-  const client = c.get('drive'), body = await readJson<Body>(c.req.raw), resolved = await client.folderAt(body.path), name = cleanName(body.name), id = validId(body.id);
+  const client = c.get('drive'), body = await readJson<Body>(c.req.raw), resolved = await client.folderAt(body.path, body.folderId), name = cleanName(body.name), id = validId(body.id);
   const file = await client.child(id, resolved.folder.id);
   if (file.capabilities?.canRename === false) throw new HTTPException(403, { message: 'Drive does not allow renaming this item.' });
   if (name === file.name) return c.json({ item: file });
@@ -29,7 +29,7 @@ manage.patch('/rename', async c => {
 });
 async function batch(client: DriveClient, body: Body, moving: boolean) {
   if (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 12) throw new HTTPException(400, { message: 'Send between 1 and 12 selected IDs per request. Larger selections must be split into groups of 12.' });
-  const ids = [...new Set(body.ids.map(validId))], source = await client.folderAt(body.path), target = moving ? await client.folderAt(body.to) : null;
+  const ids = [...new Set(body.ids.map(validId))], source = await client.folderAt(body.path, body.folderId), target = moving ? await client.folderAt(body.to) : null;
   // Reserve three calls per move and two per trash before any write, including on deep paths.
   if (client.remaining() < ids.length * (moving ? 3 : 2)) throw new HTTPException(422, { message: 'Select fewer items in this deeply nested folder and try again.' });
   const names = new Set<string>();

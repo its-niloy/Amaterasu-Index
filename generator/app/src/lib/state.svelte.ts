@@ -15,12 +15,15 @@ export const form = $state({
   account: '', granted: '' as Access | '', verifiedFor: '',
   drives: [newDrive('My Drive', 'root')] as DriveRow[], topLabel: 'All drives', searchAll: false,
   siteName: 'Amaterasu Index', theme: 'dark' as 'dark' | 'light' | 'system', accent: 'neutral',
-  showSizes: true, showModified: true, showQuota: true, renderReadme: false,
+  showSizes: true, showModified: true, showQuota: true, renderReadme: true, renderHead: true,
   footerText: '', footerLink: '', contactLink: '', credit: true, hideFooter: false,
   adminUser: 'admin', adminPass: '',
   private: false, users: [newUser('viewer', '')] as UserRow[], sessionDays: '0',
   googleLogin: false, googleUsers: '', adminEmails: '', workerUrl: '', loginClientId: '', loginClientSecret: '',
   protectLinks: false, videoDownload: true, audioDownload: true, downloadOrigin: '', debug: false,
+  // Google Drive Index options (defaults match the index's).
+  folderPasswords: false, pageSize: 100 as number | string, searchPageSize: 100 as number | string, linkDays: 7 as number | string, linkIpLock: false, anonymousLinks: true,
+  corsDownloads: false, directLinkProtection: false, blockedRegions: '', blockedAsns: '',
   embed: true
 });
 
@@ -101,6 +104,14 @@ export function blocker(step: StepId): string {
     }
     return '';
   }
-  if (step === 'downloads') return downloadOrigin() === 'invalid' ? 'The download domain must be an https:// address.' : '';
+  if (step === 'downloads') {
+    if (downloadOrigin() === 'invalid') return 'The download domain must be an https:// address.';
+    for (const [label, value, min, max] of [['Items per page', form.pageSize, 10, 1000], ['Search results per page', form.searchPageSize, 10, 1000], ['Link lifetime', form.linkDays, 1, 365]] as const) {
+      const n = Number(value); if (!Number.isInteger(n) || n < min || n > max) return `${label} must be a whole number from ${min} to ${max}.`;
+    }
+    const regions = emailList(form.blockedRegions); if (regions.some(r => !/^[a-z]{2}$/.test(r))) return 'Blocked countries must be two-letter codes such as CN or RU.';
+    const asns = emailList(form.blockedAsns); if (asns.some(a => !/^\d{1,10}$/.test(a))) return 'Blocked networks must be ASN numbers such as 13335.';
+    return '';
+  }
   return blocker('google') || blocker('drives') || blocker('appearance') || blocker('access') || blocker('downloads');
 }

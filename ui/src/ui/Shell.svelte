@@ -7,7 +7,7 @@
   import Progress from './Progress.svelte';
   import SiteFooter from './SiteFooter.svelte';
   import { appState, toggleTheme, endSession, toast } from '../lib/stores.svelte';
-  import { message, browseUrl, searchUrl, parseLocation } from '../lib/api';
+  import { message, browseUrl, crumbUrl, searchUrl, parseLocation } from '../lib/api';
   import { bytes } from '../lib/format';
   import { uploadQueue } from '../lib/uploads.svelte';
   let { children }: { children: Snippet } = $props();
@@ -43,6 +43,6 @@
       <p class="foot-note">{appState.config?.readOnly ? 'Read-only access' : appState.config?.admin ? 'Administrator signed in' : 'Public file index'} · <a href="/licenses/amaterasu.txt" target="_blank" rel="noreferrer">License</a></p>
     </div>
   </aside>
-  <div class="canvas"><header class="topbar"><a class="topbar-brand" href="/" aria-label="Amaterasu Index home"><BrandMark size={30} /></a><nav class="breadcrumbs" aria-label="Folder breadcrumb">{#if appState.config?.multiDrive && route !== '/'}<a class="crumb truncate" href="/">{appState.config.rootLabel || 'All drives'}</a><Icon name="chevron" size={14} class="crumb-sep" />{/if}{#each appState.breadcrumbs as crumb (crumb.id)}<a class="crumb truncate" href={browseUrl(crumb.path)}>{crumb.name}</a><Icon name="chevron" size={14} class="crumb-sep" />{/each}<span class="crumb crumb-current">{place}</span></nav><div class="topbar-actions"><FileSearch /><button class="btn-icon icon-chip" type="button" onclick={toggleTheme} aria-label={'Switch to ' + (appState.scheme === 'dark' ? 'light' : 'dark') + ' theme'}><Icon name={appState.scheme === 'dark' ? 'sun' : 'moon'} /></button></div></header><main id="main" tabindex="-1" class="dense">{@render children()}<SiteFooter /></main></div>
+  <div class="canvas"><header class="topbar"><a class="topbar-brand" href="/" aria-label="Amaterasu Index home"><BrandMark size={30} /></a><nav class="breadcrumbs" aria-label="Folder breadcrumb">{#if appState.config?.multiDrive && route !== '/'}<a class="crumb truncate" href="/">{appState.config.rootLabel || 'All drives'}</a><Icon name="chevron" size={14} class="crumb-sep" />{/if}{#each appState.breadcrumbs as crumb (crumb.id)}<a class="crumb truncate" href={crumbUrl(crumb)}>{crumb.name}</a><Icon name="chevron" size={14} class="crumb-sep" />{/each}<span class="crumb crumb-current">{place}</span></nav><div class="topbar-actions"><FileSearch /><button class="btn-icon icon-chip" type="button" onclick={toggleTheme} aria-label={'Switch to ' + (appState.scheme === 'dark' ? 'light' : 'dark') + ' theme'}><Icon name={appState.scheme === 'dark' ? 'sun' : 'moon'} /></button></div></header><main id="main" tabindex="-1" class="dense">{@render children()}<SiteFooter /></main></div>
 </div>
 <Toast />

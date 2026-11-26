@@ -34,21 +34,37 @@ export async function decorate(c: Context<AppEnv>, files: DriveFile[]) {
 }
 
 drive.get('/files', async c => {
-  const client = c.get('drive'), resolved = await client.resolve(c.req.query('path'));
+  const client = c.get('drive'), resolved = await client.resolve(c.req.query('path'), c.req.query('id'));
   await requireFolderAccess(c, client, resolved.breadcrumbs.map(b => b.id));
   const sort = c.req.query('sort') || 'name', direction = c.req.query('dir') === 'desc' ? ' desc' : '';
   const field = ({ name: 'name', size: 'quotaBytesUsed', modifiedTime: 'modifiedTime' } as Record<string, string>)[sort] || 'name';
   const pageToken = c.req.query('pageToken') || '';
   const page: DriveListResponse = await client.cache.remember(`list:${resolved.folder.id}:${field}:${direction}:${pageToken}`, () => client.list([resolved.folder.id], '', pageToken, `folder,${field}${direction}`, settings(c.env).pageSize));
-  // Folder totals cost Drive requests, so skip them when sizes are hidden.
-  if (c.req.query('sizes') !== 'false' && settings(c.env).display.showSizes) await client.sizes(page.files);
+  // Folder totals can take dozens of Drive requests, so the listing answers at once and pages ask /api/sizes afterwards.
+  if (c.req.query('sizes') === 'true' && settings(c.env).display.showSizes) await client.sizes(page.files);
   await decorate(c, page.files);
   // Each item's Google Drive Index address inside this drive, so pages link to `/{drive}:/path`.
-  for (const file of page.files) { file.path = resolved.path + encodeURIComponent(file.name) + (file.mimeType === FOLDER_MIME ? '/' : ''); file.drive = client.index; }
+  // Same-named items get their ID in links, so each one opens exactly.
+  const counts = new Map<string, number>(); for (const file of page.files) counts.set(file.name, (counts.get(file.name) || 0) + 1);
+  for (const file of page.files) { file.path = resolved.path + encodeURIComponent(file.name) + (file.mimeType === FOLDER_MIME ? '/' : ''); file.drive = client.index; if (counts.get(file.name)! > 1) file.duplicate = true; }
   const totalSize = page.nextPageToken || pageToken || page.files.some(f => f.mimeType === FOLDER_MIME && f.folderSize == null) ? null : page.files.reduce((sum, f) => sum + (f.mimeType === FOLDER_MIME ? f.folderSize! : Number(f.size || 0)), 0);
   return c.json({ ...resolved, ...page, totalSize });
 });
 // Finds an item by ID in whichever drive holds it (Google Drive Index's id2path / findpath).
+// Folder totals for one listing page, fetched after the files are already on screen.
+drive.get('/sizes', async c => {
+  if (!settings(c.env).display.showSizes) return c.json({ sizes: {}, totalSize: null });
+  const client = c.get('drive'), resolved = await client.resolve(c.req.query('path'), c.req.query('id'));
+  await requireFolderAccess(c, client, resolved.breadcrumbs.map(b => b.id));
+  const sort = c.req.query('sort') || 'name', direction = c.req.query('dir') === 'desc' ? ' desc' : '';
+  const field = ({ name: 'name', size: 'quotaBytesUsed', modifiedTime: 'modifiedTime' } as Record<string, string>)[sort] || 'name';
+  const pageToken = c.req.query('pageToken') || '';
+  const page: DriveListResponse = await client.cache.remember(`list:${resolved.folder.id}:${field}:${direction}:${pageToken}`, () => client.list([resolved.folder.id], '', pageToken, `folder,${field}${direction}`, settings(c.env).pageSize));
+  await client.sizes(page.files);
+  const sizes = Object.fromEntries(page.files.filter(f => f.mimeType === FOLDER_MIME).map(f => [f.id, f.folderSize ?? null]));
+  const totalSize = page.nextPageToken || pageToken || page.files.some(f => f.mimeType === FOLDER_MIME && f.folderSize == null) ? null : page.files.reduce((sum, f) => sum + (f.mimeType === FOLDER_MIME ? f.folderSize! : Number(f.size || 0)), 0);
+  return c.json({ sizes, totalSize });
+});
 drive.get('/file/:id', async c => {
   const client = c.get('drive'), result = await client.locate(c.req.param('id'));
   await requireFolderAccess(c, client.forDrive(result.drive), result.file.mimeType === FOLDER_MIME ? [...result.ancestors, result.file.id] : result.ancestors);
@@ -65,7 +81,7 @@ drive.post('/unlock', async c => {
 });
 // Finds a file by its path inside a drive, for Google Drive Index style `/0:/Folder/file.ext?a=view` pages.
 drive.get('/item', async c => {
-  const client = c.get('drive'), found = await client.fileAt(c.req.query('path'));
+  const client = c.get('drive'), found = await client.fileAt(c.req.query('path'), c.req.query('id'));
   await requireFolderAccess(c, client, found.parent.breadcrumbs.map(b => b.id));
   await decorate(c, [found.file]);
   Object.assign(found.file, { path: found.path, drive: client.index });
@@ -102,7 +118,7 @@ drive.get('/search', async c => {
     const files = await searchEverywhere(client, filters.query);
     return c.json({ files: await decorate(c, filters.sizeTest ? files.filter(filters.sizeTest) : files), folderId: '', everywhere: true });
   }
-  const resolved = await client.resolve(c.req.query('path'));
+  const resolved = await client.resolve(c.req.query('path'), c.req.query('id'));
   await requireFolderAccess(c, client, resolved.breadcrumbs.map(b => b.id));
   let folderId = resolved.folder.id;
   if (c.req.query('rootId')) { const scope = await client.contained(validId(c.req.query('rootId'))); if (scope.file.mimeType !== FOLDER_MIME) throw new HTTPException(400, { message: 'Search scope must be a folder.' }); folderId = scope.file.id; }
@@ -161,7 +177,7 @@ drive.get('/quota', async c => {
   return c.json(await client.cache.remember('quota', () => client.json<DriveAboutResponse>('/about', { fields: 'storageQuota' })));
 });
 drive.get('/links', async c => {
-  const client = c.get('drive'), resolved = await client.folderAt(c.req.query('path'));
+  const client = c.get('drive'), resolved = await client.folderAt(c.req.query('path'), c.req.query('id'));
   await requireFolderAccess(c, client, resolved.breadcrumbs.map(b => b.id));
   const folders = [resolved.folder.id], seen = new Set(folders), links: string[] = []; const origin = new URL(c.req.url).origin;
   for (let offset = 0; offset < folders.length;) {

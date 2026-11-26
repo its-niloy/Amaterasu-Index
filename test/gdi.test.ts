@@ -138,3 +138,36 @@ test('direct link protection, region blocks, private gate and logout', async t =
   assert.equal(logout.headers.get('Location'), '/login');
   assert.match(logout.headers.getSetCookie().join(';'), /amaterasu_admin=;.*Max-Age=0/);
 });
+
+test('same-named folders and files stay reachable (GDI only ever opens the first)', async t => {
+  const { fake, fetcher } = drive(); t.mock.method(globalThis, 'fetch', fetcher);
+  const FOLDER = 'application/vnd.google-apps.folder';
+  fake.files.push(
+    { id: 'movies-old', name: 'Movies', mimeType: FOLDER, parents: ['root-id'] },
+    { id: 'movies-new', name: 'Movies', mimeType: FOLDER, parents: ['root-id'] },
+    { id: 'old-file', name: 'old.txt', mimeType: 'text/plain', size: '1', parents: ['movies-old'] },
+    { id: 'action', name: 'Action', mimeType: FOLDER, parents: ['movies-new'] },
+    { id: 'clip', name: 'clip.mp4', mimeType: 'video/mp4', size: '8', parents: ['action'] },
+    { id: 'twin-1', name: 'same.txt', mimeType: 'text/plain', size: '1', parents: ['movies-old'] },
+    { id: 'twin-2', name: 'same.txt', mimeType: 'text/plain', size: '1', parents: ['movies-old'] }
+  );
+  const env = fake.env;
+  const top = await (await app.request('https://index.test/api/files?path=/', {}, env)).json() as any;
+  assert.deepEqual(top.files.filter((f: any) => f.name === 'Movies').map((f: any) => f.duplicate), [true, true]);
+  // Without a hint the first folder opens, as in Google Drive Index — no more "two folders share this name" error.
+  const first = await app.request('https://index.test/api/files?path=/Movies/', {}, env);
+  assert.equal(first.status, 200); assert.equal(((await first.json()) as any).folder.id, 'movies-old');
+  const second = await (await app.request('https://index.test/api/files?path=/Movies/&id=movies-new', {}, env)).json() as any;
+  assert.equal(second.folder.id, 'movies-new'); assert.equal(second.breadcrumbs[1].duplicate, true);
+  // A deeper path follows whichever twin actually contains it.
+  const action = await (await app.request('https://index.test/api/files?path=/Movies/Action/', {}, env)).json() as any;
+  assert.deepEqual([action.folder.id, action.breadcrumbs[1].id], ['action', 'movies-new']);
+  assert.equal((await app.request('https://index.test/0:/Movies/Action/clip.mp4', {}, env)).status, 200);
+  const twins = await (await app.request('https://index.test/api/files?path=/Movies/', {}, env)).json() as any;
+  assert.deepEqual(twins.files.filter((f: any) => f.name === 'same.txt').map((f: any) => f.duplicate), [true, true]);
+  const picked = await (await app.request('https://index.test/api/item?path=/Movies/same.txt&id=twin-2', {}, env)).json() as any;
+  assert.equal(picked.file.id, 'twin-2');
+  const wrong = await (await app.request('https://index.test/api/item?path=/Movies/same.txt&id=clip', {}, env)).json() as any;
+  assert.equal(wrong.file.id, 'twin-1', 'an ID from elsewhere is ignored');
+  assert.equal(((await (await app.request('https://index.test/api/files?path=/Movies/&id=outside', {}, env)).json()) as any).folder.id, 'movies-old', 'IDs outside the index never open');
+});

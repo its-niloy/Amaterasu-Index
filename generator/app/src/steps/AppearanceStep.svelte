@@ -22,6 +22,7 @@
       <Toggle bind:checked={form.showModified} title="Last modified dates" />
       <Toggle bind:checked={form.showQuota} title="Storage usage" text="How full the Google account is. Admins always see it." />
       <Toggle bind:checked={form.renderReadme} title="Show README.md under files" text="If a folder has a README.md, it appears below the file list." />
+      <Toggle bind:checked={form.renderHead} title="Show HEAD.md above files" text="If a folder has a HEAD.md, it appears above the file list, like Google Drive Index." />
     </div>
   </section>
   <section class="panel" aria-labelledby="footer-title">

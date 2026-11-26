@@ -32,7 +32,8 @@ export function settings() {
   if (!form.showSizes) values.SHOW_FILE_SIZE = 'false';
   if (!form.showModified) values.SHOW_MODIFIED = 'false';
   if (!form.showQuota) values.SHOW_QUOTA = 'false';
-  if (form.renderReadme) values.RENDER_README = 'true';
+  if (!form.renderReadme) values.RENDER_README = 'false';
+  if (!form.renderHead) values.RENDER_HEAD_MD = 'false';
   if (form.hideFooter) values.HIDE_FOOTER = 'true';
   if (form.footerText.trim()) values.FOOTER_TEXT = form.footerText.trim();
   if (form.footerLink.trim()) values.FOOTER_LINK = form.footerLink.trim();
@@ -57,6 +58,17 @@ export function settings() {
   if (!form.audioDownload) values.DISABLE_AUDIO_DOWNLOAD = 'true';
   const origin = downloadOrigin(); if (origin && origin !== 'invalid') values.DOWNLOAD_ORIGIN = origin;
   if (form.debug) values.DEBUG = 'true';
+  // Google Drive Index options: only non-default values are written.
+  if (form.folderPasswords) values.FOLDER_PASSWORDS = 'true';
+  if (Number(form.pageSize) !== 100) values.FILES_PAGE_SIZE = String(Number(form.pageSize));
+  if (Number(form.searchPageSize) !== 100) values.SEARCH_PAGE_SIZE = String(Number(form.searchPageSize));
+  if (Number(form.linkDays) !== 7) values.LINK_EXPIRY_DAYS = String(Number(form.linkDays));
+  if (form.linkIpLock) values.LINK_IP_LOCK = 'true';
+  if (form.private && !form.anonymousLinks) values.DISABLE_ANONYMOUS_DOWNLOAD = 'true';
+  if (form.corsDownloads) values.CORS_DOWNLOADS = 'true';
+  if (form.directLinkProtection) values.DIRECT_LINK_PROTECTION = 'true';
+  const regions = emailList(form.blockedRegions); if (regions.length) values.BLOCKED_REGIONS = regions.map(r => r.toUpperCase()).join(',');
+  const asns = emailList(form.blockedAsns); if (asns.length) values.BLOCKED_ASNS = asns.join(',');
   return { values, secrets };
 }
 

@@ -1,7 +1,7 @@
 import { HTTPException } from 'hono/http-exception';
 import type { Env } from '../types';
 import { FOLDER_MIME, type Breadcrumb, type DriveFile, type DriveListResponse } from '../../shared/types';
-import { cacheFor } from './cache-store';
+import { cacheFor, STABLE_TTL } from './cache-store';
 import { oauth, tokenKey } from './oauth';
 import { settings } from '../settings';
 export const API = 'https://www.googleapis.com/drive/v3';
@@ -39,6 +39,11 @@ export async function readJson<T>(request: Request): Promise<T> {
   try { const value: unknown = JSON.parse(new TextDecoder().decode(buffer)); if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(); return value as T; } catch { throw new HTTPException(400, { message: 'Send a valid JSON object.' }); }
 }
 /** One configured drive, addressed like Google Drive Index as `/{index}:/path`. Clients for other drives share one request budget. */
+/** Normalises a file path's encoding the same way folder paths are. */
+function cleanFilePath(value: string) {
+  const slash = value.lastIndexOf('/');
+  try { return cleanPath(value.slice(0, slash + 1)) + encodeURIComponent(decodeURIComponent(value.slice(slash + 1))); } catch { return value; }
+}
 export class DriveClient {
   readonly cache;
   readonly index: number;
@@ -76,7 +81,7 @@ export class DriveClient {
     }
     return response.json() as Promise<T>;
   }
-  async file(id: string) { return this.cache.remember(`file:${validId(id)}`, () => this.json<DriveFile>(`/files/${id}`, { fields: FILE_FIELDS })); }
+  async file(id: string) { return this.cache.remember(`file:${validId(id)}`, () => this.json<DriveFile>(`/files/${id}`, { fields: FILE_FIELDS }), STABLE_TTL); }
   async root() {
     const file = await this.file(validId(this.drive.id));
     if (file.mimeType !== FOLDER_MIME || file.trashed) throw new HTTPException(503, { message: `“${this.drive.name}” must be an available Drive folder or shared drive.` });
@@ -91,28 +96,62 @@ export class DriveClient {
       fields: `nextPageToken,files(${FILE_FIELDS})`, pageSize: String(pageSize), orderBy, ...(pageToken ? { pageToken } : {})
     });
   }
-  async resolve(value: unknown = '/') {
-    const path = cleanPath(value);
-    return this.cache.remember('path:' + path, async () => {
-      const parts = path.split('/').filter(Boolean);
-      let folder = await this.root(), currentPath = '/';
-      const breadcrumbs: Breadcrumb[] = [{ name: this.drive.name || folder.name, path: '/', id: folder.id }];
-      for (const part of parts) {
-        const name = decodeURIComponent(part);
-        const result = await this.list([folder.id], `mimeType = '${FOLDER_MIME}' and name = '${quote(name)}'`, '', 'name', 2);
-        if (!result.files.length) throw new HTTPException(404, { message: 'This folder is no longer inside the index.' });
-        if (result.files.length > 1) throw new HTTPException(409, { message: 'Two folders share this name. Rename one in Google Drive to make the path unambiguous.' });
-        folder = result.files[0]; currentPath += part + '/';
-        breadcrumbs.push({ name, path: currentPath, id: folder.id });
+  /**
+   * Resolves a folder path. Google Drive allows several folders with one name; Google Drive Index then
+   * silently takes the first. Here every same-named folder is followed, so a path reaches the folder that
+   * really contains the rest of it, and `hint` (a folder ID from the link) picks between true twins.
+   */
+  async resolve(value: unknown = '/', hint?: unknown) {
+    const path = cleanPath(value), id = typeof hint === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(hint) ? hint : '';
+    return this.cache.remember('path:' + path + '\0' + id, async () => {
+      const root = await this.root();
+      if (id && id !== root.id) {
+        const exact = await this.exactFolder(id, path);
+        if (exact) return exact;
       }
-      return { folder, breadcrumbs, path, drive: this.index };
-    });
+      let chains: { folder: DriveFile; breadcrumbs: Breadcrumb[] }[] = [{ folder: root, breadcrumbs: [{ name: this.drive.name || root.name, path: '/', id: root.id }] }];
+      let currentPath = '/';
+      for (const part of path.split('/').filter(Boolean)) {
+        const name = decodeURIComponent(part); currentPath += part + '/';
+        // One query covers every candidate parent; oldest first, so the default pick is stable.
+        const found = await this.list(chains.map(c => c.folder.id), `mimeType = '${FOLDER_MIME}' and name = '${quote(name)}'`, '', 'createdTime', 50);
+        const next: typeof chains = [];
+        for (const chain of chains) {
+          const twins = found.files.filter(f => f.parents?.includes(chain.folder.id));
+          for (const folder of twins) next.push({ folder, breadcrumbs: [...chain.breadcrumbs, { name, path: currentPath, id: folder.id, ...(twins.length > 1 ? { duplicate: true } : {}) }] });
+        }
+        if (!next.length) throw new HTTPException(404, { message: 'This folder is no longer inside the index.' });
+        chains = next.slice(0, 20);
+      }
+      const chosen = (id && chains.find(c => c.folder.id === id)) || chains[0];
+      return { folder: chosen.folder, breadcrumbs: chosen.breadcrumbs, path, drive: this.index };
+    }, STABLE_TTL);
   }
-  /** The folder a write or upload targets. */
-  folderAt(value: unknown) { return this.resolve(value); }
+  /** A folder picked by ID, if it really sits at `path` in this drive (used for same-named folders). */
+  private async exactFolder(id: string, path: string) {
+    let located;
+    try { located = await this.contained(id); } catch { return null; }
+    if (located.file.mimeType !== FOLDER_MIME || located.path !== path) return null;
+    const segments = path.split('/').filter(Boolean), ids = [...located.ancestors, located.file.id];
+    const folders = await Promise.all(ids.map(folderId => this.file(folderId)));
+    const breadcrumbs: Breadcrumb[] = [{ name: this.drive.name || folders[0].name, path: '/', id: folders[0].id }];
+    let currentPath = '/';
+    segments.forEach((segment, i) => { currentPath += segment + '/'; breadcrumbs.push({ name: decodeURIComponent(segment), path: currentPath, id: folders[i + 1].id, duplicate: true }); });
+    return { folder: located.file, breadcrumbs, path, drive: this.index };
+  }
+  /** The folder a write or upload targets (`hint` is the folder ID the page is showing). */
+  folderAt(value: unknown, hint?: unknown) { return this.resolve(value, hint); }
   /** Resolves a file path such as `/Folder/name.ext` (no trailing slash) inside this drive. */
-  async fileAt(value: unknown) {
+  async fileAt(value: unknown, hint?: unknown) {
     if (typeof value !== 'string' || value.endsWith('/') || !value.startsWith('/')) throw new HTTPException(400, { message: 'Provide a file path.' });
+    // A file ID from the link picks the exact file when names repeat.
+    if (typeof hint === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(hint)) {
+      const located = await this.contained(hint).catch(() => null);
+      if (located && located.file.mimeType !== FOLDER_MIME && located.path === cleanFilePath(value)) {
+        const slash = located.path.lastIndexOf('/'), parent = await this.resolve(located.path.slice(0, slash + 1), located.ancestors.at(-1));
+        return { file: located.file, parent, path: located.path };
+      }
+    }
     const slash = value.lastIndexOf('/'), parent = await this.resolve(value.slice(0, slash + 1));
     let name: string; try { name = decodeURIComponent(value.slice(slash + 1)); } catch { throw new HTTPException(400, { message: 'Invalid path encoding.' }); }
     if (name.toLowerCase() === '.password') throw new HTTPException(404, { message: 'This file is no longer inside the index.' });

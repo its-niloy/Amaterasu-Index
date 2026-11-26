@@ -1,5 +1,6 @@
 import type { Breadcrumb, PublicConfig, DriveAboutResponse, DriveFile } from '../../../shared/types';
 import { api, parseLocation, setActiveDrive } from './api';
+import { forgetListings } from './listing-cache';
 export const appState = $state({
   url: new URL(location.href),
   config: null as PublicConfig | null,
@@ -38,7 +39,7 @@ function applyDisplay() {
   }
 }
 export async function refreshQuota() { try { appState.quota = await api.quota(); appState.quotaError = ''; } catch (error) { appState.quotaError = error instanceof Error ? error.message : 'Storage information is unavailable.'; } }
-export function invalidateDirectory() { appState.directory = { path: '', files: [], updated: 0 }; }
+export function invalidateDirectory() { appState.directory = { path: '', files: [], updated: 0 }; forgetListings(); }
 export async function endSession() {
   await api.logout();
   if (appState.config) appState.config = { ...appState.config, admin: false, viewer: null };

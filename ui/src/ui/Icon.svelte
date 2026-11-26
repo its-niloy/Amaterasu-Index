@@ -34,9 +34,29 @@
   import Play from '@lucide/svelte/icons/play';
   import Refresh from '@lucide/svelte/icons/refresh-cw';
   import Logout from '@lucide/svelte/icons/log-out';
-  export const icons = { minus: Minus, link: Link, more: More, folder: Folder, file: File, search: Search, upload: Upload, download: Download, shield: Shield, sun: Sun, moon: Moon, chevron: ChevronRight, 'chevron-down': ChevronDown, back: ArrowLeft, plus: Plus, x: X, check: Check, copy: Copy, trash: Trash, pencil: Pencil, move: Move, grid: Grid, list: List, image: Image, film: Film, music: Music, code: Code, eye: Eye, alert: Alert, drive: Drive, command: Command, pause: Pause, play: Play, refresh: Refresh, logout: Logout };
+  import Archive from '@lucide/svelte/icons/file-archive';
+  import FileText from '@lucide/svelte/icons/file-text';
+  import Spreadsheet from '@lucide/svelte/icons/file-spreadsheet';
+  import Slides from '@lucide/svelte/icons/presentation';
+  import SkipBack from '@lucide/svelte/icons/skip-back';
+  import SkipForward from '@lucide/svelte/icons/skip-forward';
+  import ListMusic from '@lucide/svelte/icons/list-music';
+  export const icons = { minus: Minus, link: Link, more: More, folder: Folder, file: File, search: Search, upload: Upload, download: Download, shield: Shield, sun: Sun, moon: Moon, chevron: ChevronRight, 'chevron-down': ChevronDown, back: ArrowLeft, plus: Plus, x: X, check: Check, copy: Copy, trash: Trash, pencil: Pencil, move: Move, grid: Grid, list: List, image: Image, film: Film, music: Music, code: Code, eye: Eye, alert: Alert, drive: Drive, command: Command, pause: Pause, play: Play, refresh: Refresh, logout: Logout, archive: Archive, 'file-text': FileText, spreadsheet: Spreadsheet, slides: Slides, 'skip-back': SkipBack, 'skip-forward': SkipForward, playlist: ListMusic };
   export type IconName = keyof typeof icons;
-  export function fileIcon(mime: string, name = ''): IconName { return mime.endsWith('.folder') ? 'folder' : mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'film' : mime.startsWith('audio/') ? 'music' : /text|json|javascript/.test(mime) || /\.(md|py|rs|go|ts)$/.test(name) ? 'code' : 'file'; }
+  /** File icons by type, like Google Drive Index's (archives, PDFs, Docs, Sheets, Slides, code, media). */
+  export function fileIcon(mime: string, name = ''): IconName {
+    const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() || '';
+    if (mime.endsWith('.folder')) return 'folder';
+    if (mime.startsWith('image/')) return 'image';
+    if (mime.startsWith('video/') || ['mkv', 'mp4', 'webm', 'avi', 'mov', 'm4v', 'ts', 'flv', 'wmv'].includes(ext)) return 'film';
+    if (mime.startsWith('audio/') || ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'opus'].includes(ext)) return 'music';
+    if (mime === 'application/vnd.google-apps.spreadsheet' || ['xls', 'xlsx', 'csv', 'ods'].includes(ext)) return 'spreadsheet';
+    if (mime === 'application/vnd.google-apps.presentation' || ['ppt', 'pptx', 'odp'].includes(ext)) return 'slides';
+    if (mime === 'application/pdf' || mime === 'application/vnd.google-apps.document' || ['pdf', 'doc', 'docx', 'odt', 'rtf', 'epub'].includes(ext)) return 'file-text';
+    if (/zip|rar|7z|tar|gzip|compressed|archive/.test(mime) || ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'iso'].includes(ext)) return 'archive';
+    if (/text|json|javascript|xml|yaml/.test(mime) || ['md', 'py', 'rs', 'go', 'ts', 'js', 'java', 'c', 'cpp', 'h', 'php', 'rb', 'sh', 'css', 'html', 'json', 'srt', 'vtt', 'ass'].includes(ext)) return 'code';
+    return 'file';
+  }
 </script>
 <script lang="ts">
   let { name = 'file', size = 18, class: className = '' }: { name?: IconName; size?: number; class?: string } = $props();

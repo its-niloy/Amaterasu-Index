@@ -98,3 +98,14 @@ test('the Google Workspace filter returns documents without folders or regular f
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json() as { files: { id: string }[] }).files.map(file => file.id), ['doc']);
 });
+test('listings answer without walking folder sizes; /api/sizes adds them afterwards', async t => {
+  const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
+  const listing = await (await app.request('https://index.test/api/files?path=/', {}, fake.env)).json() as any;
+  const folder = listing.files.find((f: any) => f.id === 'folder-a');
+  assert.equal(folder.folderSize, undefined, 'no folder walk before the files are shown');
+  const listCalls = fake.calls.filter(c => c.url.pathname.endsWith('/files')).length;
+  assert.ok(listCalls <= 2, `listing made ${listCalls} Drive list calls`);
+  const sized = await (await app.request('https://index.test/api/sizes?path=/', {}, fake.env)).json() as any;
+  assert.equal(sized.sizes['folder-a'], 8); assert.equal(sized.totalSize, 8);
+  assert.deepEqual(await (await app.request('https://index.test/api/sizes?path=/', {}, { ...fake.env, SHOW_FILE_SIZE: 'false' })).json(), { sizes: {}, totalSize: null });
+});

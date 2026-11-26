@@ -19,7 +19,8 @@ const groups: { title: string; fields: [string, string, string][] }[] = [
     ['SHOW_FILE_SIZE', 'Show file and folder sizes: "true" or "false".', 'true'],
     ['SHOW_MODIFIED', 'Show last modified dates: "true" or "false".', 'true'],
     ['SHOW_QUOTA', 'Show storage usage to visitors: "true" or "false".', 'true'],
-    ['RENDER_README', 'Show a folder\'s README.md below its files: "true" or "false".', 'false'],
+    ['RENDER_README', 'Show a folder\'s README.md below its files: "true" or "false".', 'true'],
+    ['RENDER_HEAD_MD', 'Show a folder\'s HEAD.md above its files: "true" or "false".', 'true'],
     ['HIDE_FOOTER', 'Hide the entire footer: "true" or "false".', 'false'],
     ['FOOTER_TEXT', 'Your name or company in the footer.', ''],
     ['FOOTER_LINK', 'Web address linked from the footer name.', ''],
@@ -46,6 +47,18 @@ const groups: { title: string; fields: [string, string, string][] }[] = [
     ['DISABLE_AUDIO_DOWNLOAD', 'Hide audio download buttons: "true" or "false". Playback still works.', 'false'],
     ['DOWNLOAD_ORIGIN', 'Optional second Worker address for downloads, starting with https://.', ''],
     ['DEBUG', 'Write error details to Cloudflare logs: "true" or "false".', 'false']
+  ] },
+  { title: 'Google Drive Index options', fields: [
+    ['FOLDER_PASSWORDS', 'A .password file in a folder protects it and everything inside: "true" or "false".', 'false'],
+    ['FILES_PAGE_SIZE', 'Items per page in a folder, 10 to 1000. More load as you scroll.', '100'],
+    ['SEARCH_PAGE_SIZE', 'Search results per page, 10 to 1000.', '100'],
+    ['LINK_EXPIRY_DAYS', 'Days a /download.aspx link keeps working, 1 to 365.', '7'],
+    ['LINK_IP_LOCK', 'Download links only work from the IP address they were made for: "true" or "false".', 'false'],
+    ['DISABLE_ANONYMOUS_DOWNLOAD', 'On a private index, download links also need a sign-in: "true" or "false".', 'false'],
+    ['CORS_DOWNLOADS', 'Let other websites fetch files: "true" or "false".', 'false'],
+    ['DIRECT_LINK_PROTECTION', 'File links only work when opened from this site: "true" or "false".', 'false'],
+    ['BLOCKED_REGIONS', 'Two-letter country codes to refuse, separated by commas.', ''],
+    ['BLOCKED_ASNS', 'Network (ASN) numbers to refuse, separated by commas.', '']
   ] }
 ];
 

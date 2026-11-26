@@ -20,11 +20,14 @@ export interface DriveFile {
   /** Google Drive Index address inside its drive, e.g. `/Folder/file.ext` (when known), and the drive's index. */
   path?: string;
   drive?: number;
+  /** Another item in the same folder has this name, so links carry `?id=` to open the right one. */
+  duplicate?: boolean;
   capabilities?: { canDownload?: boolean; canRename?: boolean; canTrash?: boolean; canMoveItemWithinDrive?: boolean };
 }
 export interface DriveListResponse { files: DriveFile[]; nextPageToken?: string }
 export interface DriveAboutResponse { storageQuota: { limit?: string; usage?: string; usageInDrive?: string; usageInDriveTrash?: string } }
-export interface Breadcrumb { name: string; path: string; id: string }
+/** `duplicate`: another folder at this level has the same name, so links carry its ID. */
+export interface Breadcrumb { name: string; path: string; id: string; duplicate?: boolean }
 export interface Listing extends DriveListResponse { folder: DriveFile; breadcrumbs: Breadcrumb[]; path: string; drive: number; totalSize: number | null }
 export interface DisplayConfig { theme: 'dark' | 'light' | 'system'; accent: string; hue: number; tint: number; showSizes: boolean; showModified: boolean; showQuota: boolean; renderReadme: boolean; renderHead: boolean; videoDownload: boolean; audioDownload: boolean }
 export interface FooterConfig { hidden: boolean; text: string; link: string; contact: string; credit: boolean }

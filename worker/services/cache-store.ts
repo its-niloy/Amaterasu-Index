@@ -1,4 +1,6 @@
 export const CACHE_TTL = 30_000;
+/** Folder paths and item details change rarely, and every change made here clears the cache, so they are kept longer. */
+export const STABLE_TTL = 300_000;
 const MAX_ENTRIES = 500;
 interface Entry { value: unknown; expires: number; generation: number }
 export class CacheStore {
@@ -13,14 +15,14 @@ export class CacheStore {
     }
     return structuredClone(entry.value) as T;
   }
-  async remember<T>(key: string, read: () => Promise<T>): Promise<T> {
+  async remember<T>(key: string, read: () => Promise<T>, ttl = CACHE_TTL): Promise<T> {
     const cached = this.get<T>(key);
     if (cached !== undefined) return cached;
     const generation = this.generation;
     const value = await read();
     if (generation === this.generation) {
       if (this.entries.size >= MAX_ENTRIES) this.entries.delete(this.entries.keys().next().value!);
-      this.entries.set(key, { value: structuredClone(value), expires: Date.now() + CACHE_TTL, generation });
+      this.entries.set(key, { value: structuredClone(value), expires: Date.now() + ttl, generation });
     }
     return value;
   }

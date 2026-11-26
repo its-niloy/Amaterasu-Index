@@ -29,11 +29,11 @@ async function open(env: Env, token: string | undefined): Promise<SealedSession>
 }
 uploads.post('/session', async c => {
   const client = c.get('drive'); await client.writable();
-  const body = await readJson<{ name?: unknown; size?: unknown; type?: unknown; path?: unknown }>(c.req.raw);
+  const body = await readJson<{ name?: unknown; size?: unknown; type?: unknown; path?: unknown; folderId?: unknown }>(c.req.raw);
   const name = cleanName(body.name), size = body.size;
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0 || size > 5 * 1024 ** 4) throw new HTTPException(400, { message: 'Provide the exact file size, up to 5 TiB.' });
   const type = typeof body.type === 'string' && /^[!-~]{1,200}$/.test(body.type) ? body.type : 'application/octet-stream';
-  const { folder } = await client.folderAt(body.path); await client.collision(folder.id, name);
+  const { folder } = await client.folderAt(body.path, body.folderId); await client.collision(folder.id, name);
   const token = await client.token(); client.count();
   const url = new URL('https://www.googleapis.com/upload/drive/v3/files'); url.search = new URLSearchParams({ uploadType: 'resumable', supportsAllDrives: 'true', fields: 'id,name,size,mimeType,parents' }).toString();
   const response = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token.accessToken}`, 'Content-Type': 'application/json', 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(size) }, body: JSON.stringify({ name, mimeType: type, parents: [folder.id] }), signal: AbortSignal.timeout(20_000) });

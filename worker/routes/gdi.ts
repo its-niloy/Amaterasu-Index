@@ -133,7 +133,8 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
     cors(c);
     const input = await body(c);
     if (relative.endsWith('/')) {
-      const resolved = await client.resolve(relative), chain = resolved.breadcrumbs.map(b => b.id);
+      // GDI clients send the folder's ID with the listing request; it picks between same-named folders.
+      const resolved = await client.resolve(relative, input.id), chain = resolved.breadcrumbs.map(b => b.id);
       try {
         const unlocked = typeof input.password === 'string' && input.password ? await unlockFolder(c, client, chain, input.password) : false;
         if (!unlocked) await requireFolderAccess(c, client, chain);
@@ -145,7 +146,7 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
       const list = await client.cache.remember(`gdi:${resolved.folder.id}:${input.page_token || ''}`, () => client.list([resolved.folder.id], '', String(input.page_token || ''), 'folder,name,modifiedTime desc', s.pageSize));
       return c.json({ nextPageToken: list.nextPageToken || null, curPageIndex: Number(input.page_index) || 0, data: { files: await Promise.all(list.files.map(f => gdiFile(c, f))) } });
     }
-    const found = await client.fileAt(relative);
+    const found = await client.fileAt(relative, input.id);
     await requireFolderAccess(c, client, found.parent.breadcrumbs.map(b => b.id));
     return c.json(await gdiFile(c, found.file));
   }
@@ -153,7 +154,7 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
   // Folders and `?a=` addresses are pages of the app; anything else is the file itself.
   if (relative.endsWith('/') || url.searchParams.has('a')) return shell(c);
   if (directLinkBlocked(c)) return page('Direct link', 'Links to this file only work from this site.', 401, url.pathname + url.search);
-  const found = await client.fileAt(relative);
+  const found = await client.fileAt(relative, url.searchParams.get('id'));
   if (found.file.mimeType === FOLDER_MIME) return c.redirect(`/${index}:${found.path}`, 302);
   await requireFolderAccess(c, client, found.parent.breadcrumbs.map(b => b.id));
   return streamFile(c, client, found.file, { download: url.searchParams.get('inline') !== 'true', fmt: url.searchParams.get('fmt') || undefined });

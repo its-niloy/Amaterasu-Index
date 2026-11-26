@@ -8,11 +8,11 @@
   import { bytes, date } from '../lib/format';
   import { itemUrl, downloadUrl, canDownload } from '../lib/api';
   import { appState } from '../lib/stores.svelte';
-  let { files, grid = false, selected = [], onselect, onmanage, manageable = false }: { files: DriveFile[]; grid?: boolean; selected?: string[]; onselect?: (id: string) => void; onmanage?: (action: 'rename' | 'move' | 'trash', file: DriveFile) => void; manageable?: boolean } = $props();
+  let { files, grid = false, selected = [], onselect, onmanage, manageable = false, sort = '', dir = 'asc', onsort }: { files: DriveFile[]; grid?: boolean; selected?: string[]; onselect?: (id: string) => void; onmanage?: (action: 'rename' | 'move' | 'trash', file: DriveFile) => void; manageable?: boolean; sort?: string; dir?: string; onsort?: (field: string) => void } = $props();
   const showSize = $derived(appState.config?.display?.showSizes !== false), showDate = $derived(appState.config?.display?.showModified !== false);
 </script>
 <div class:files-grid={grid} class:files-list={!grid} class:can-manage={manageable} class:no-size={!showSize} class:no-date={!showDate}>
-  {#if !grid}<div class="file-columns" aria-hidden="true"><span></span><span>Name</span>{#if showSize}<span>Size</span>{/if}{#if showDate}<span>Modified</span>{/if}<span>Actions</span></div>{/if}
+  {#if !grid}<div class="file-columns" aria-hidden={!onsort}><span></span>{#each [['name', 'Name'], ...(showSize ? [['size', 'Size']] : []), ...(showDate ? [['modifiedTime', 'Modified']] : [])] as [field, label] (field)}{#if onsort}<button type="button" class="column-sort" class:active={sort === field} aria-label={'Sort by ' + label.toLowerCase() + (sort === field ? (dir === 'asc' ? ', now ascending' : ', now descending') : '')} onclick={() => onsort?.(field)}>{label}{#if sort === field}<span aria-hidden="true">{dir === 'asc' ? '↑' : '↓'}</span>{/if}</button>{:else}<span>{label}</span>{/if}{/each}<span>Actions</span></div>{/if}
   <ul class="rows" aria-label="Files">
     {#each files as file (file.id)}
       {@const folder = file.mimeType === FOLDER_MIME}

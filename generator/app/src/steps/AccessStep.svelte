@@ -21,6 +21,7 @@
     <div class="panel-head"><h3 id="visibility-title" class="panel-title">Visitors</h3><span class="pill"><span class="dot"></span>{form.private ? 'Private' : 'Public'}</span></div>
     <div class="panel-body">
       <Toggle bind:checked={form.private} title="Make the index private" text="Visitors sign in before they can see any files." />
+      <Toggle bind:checked={form.folderPasswords} title="Folder passwords" text="Put a file named .password in any folder; its first line becomes that folder’s password, and it protects everything inside. The file itself is never shown." />
       {#if form.private}
         <div class="field">
           <span class="field-label">Visitor accounts</span>
