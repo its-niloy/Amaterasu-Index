@@ -1,0 +1,18 @@
+/* Styles for owner-configurable options: hidden columns, footer, README, sign-in. */
+.files-list.no-size .file-row, .files-list.no-size .file-columns { grid-template-columns: var(--select-width, 2.375rem) minmax(8rem, 1fr) 7.3rem var(--actions-width); }
+.files-list.no-date .file-row, .files-list.no-date .file-columns { grid-template-columns: var(--select-width, 2.375rem) minmax(8rem, 1fr) 5.7rem var(--actions-width); }
+.files-list.no-size.no-date .file-row, .files-list.no-size.no-date .file-columns { grid-template-columns: var(--select-width, 2.375rem) minmax(8rem, 1fr) var(--actions-width); }
+@media (max-width: 80rem) {
+  .files-list.no-size .file-row { grid-template-columns: var(--select-width) minmax(8rem, 1fr) var(--actions-width); }
+}
+.site-footer { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-5); margin-top: var(--space-10); padding-top: var(--space-5); border-top: var(--border-width) solid var(--line); }
+.site-footer a { color: inherit; }
+.site-footer a:hover { color: var(--text); }
+.readme-panel { margin-top: var(--space-5); display: grid; gap: var(--space-3); }
+.readme-label { display: flex; align-items: center; gap: var(--space-2); }
+.gate-page { min-height: 100svh; display: grid; grid-template-rows: 1fr auto; padding: var(--space-6) var(--gutter); }
+.gate-page .site-footer { margin-top: var(--space-6); }
+.login-card .google-signin { justify-content: center; }
+.or-divider { display: flex; align-items: center; gap: var(--space-3); }
+.or-divider::before, .or-divider::after { content: ""; flex: 1; border-top: var(--border-width) solid var(--line); }
+.login-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }

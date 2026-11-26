@@ -1,0 +1,41 @@
+import type { Breadcrumb, PublicConfig, DriveAboutResponse, DriveFile } from '../../../shared/types';
+import { api } from './api';
+export const appState = $state({
+  url: new URL(location.href),
+  config: null as PublicConfig | null,
+  configError: '',
+  quota: null as DriveAboutResponse | null,
+  quotaError: '',
+  breadcrumbs: [] as Breadcrumb[],
+  currentPath: '/',
+  directory: { path: '', files: [] as DriveFile[], updated: 0 },
+  scheme: document.documentElement.dataset.scheme === 'light' ? 'light' : 'dark',
+  toasts: [] as { id: number; text: string; tone: 'success' | 'info' }[]
+});
+export function navigate(url: string) { history.pushState(null, '', url); appState.url = new URL(location.href); window.scrollTo(0, 0); }
+export function toggleTheme() { appState.scheme = appState.scheme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.scheme = appState.scheme; try { localStorage.setItem('amaterasu-scheme', appState.scheme); } catch { /* Theme still works without storage. */ } }
+export function toast(text: string, tone: 'success' | 'info' = 'success') { const id = Date.now() + Math.random(); appState.toasts.push({ id, text, tone }); setTimeout(() => { appState.toasts = appState.toasts.filter(t => t.id !== id); }, 5000); }
+export async function refreshConfig() { try { appState.config = await api.config(); appState.configError = ''; document.title = appState.config.siteName; applyDisplay(); } catch (error) { appState.configError = error instanceof Error ? error.message : 'Could not connect to Drive.'; } }
+/** Applies the index's default theme and accent, unless this visitor picked a theme themselves. */
+function applyDisplay() {
+  const display = appState.config?.display; if (!display) return;
+  const root = document.documentElement;
+  root.style.setProperty('--brand-hue', String(display.hue)); root.style.setProperty('--tint', String(display.tint));
+  let stored: string | null = null; try { stored = localStorage.getItem('amaterasu-scheme'); } catch { /* No stored preference. */ }
+  if (stored !== 'light' && stored !== 'dark') {
+    const scheme = display.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : display.theme;
+    root.dataset.scheme = scheme; appState.scheme = scheme;
+  }
+}
+export async function refreshQuota() { try { appState.quota = await api.quota(); appState.quotaError = ''; } catch (error) { appState.quotaError = error instanceof Error ? error.message : 'Storage information is unavailable.'; } }
+export function invalidateDirectory() { appState.directory = { path: '', files: [], updated: 0 }; }
+export async function endSession() {
+  await api.logout();
+  if (appState.config) appState.config = { ...appState.config, admin: false, viewer: null };
+  invalidateDirectory();
+  if (appState.config?.public === false) {
+    appState.breadcrumbs = []; appState.currentPath = '/'; appState.quota = null; appState.quotaError = '';
+    navigate('/login');
+  }
+  await refreshConfig();
+}
