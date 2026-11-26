@@ -7,7 +7,8 @@
 .section-head p { margin-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-ui); max-width: 62ch; }
 .section-index { display: inline-grid; place-items: center; flex-shrink: 0; width: 2rem; height: 2rem; margin-top: 0.1rem; border-radius: 50%; border: var(--border-width) solid var(--line-strong); color: var(--text-muted); font-size: var(--text-small); font-weight: 600; }
 .gen-section + .gen-section { padding-top: var(--space-10); border-top: var(--border-width) solid var(--line); }
-.generator-shell { grid-template-columns: minmax(0, 1fr); }
+.generator-shell { --content-width: 72rem; grid-template-columns: minmax(0, 1fr); }
+.generator-shell .topbar { padding-inline: max(var(--gutter), calc((100% - var(--content-width)) / 2 + var(--gutter)), env(safe-area-inset-left), env(safe-area-inset-right)); }
 .generator-shell .topbar-brand { display: flex; align-items: center; gap: var(--space-3); color: var(--text); text-decoration: none; }
 .privacy-note { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--text-muted); max-width: 62ch; }
 .privacy-note > .svg-icon { margin-top: 0.15rem; }
