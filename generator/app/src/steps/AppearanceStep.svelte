@@ -2,13 +2,6 @@
   import Toggle from '../ui/Toggle.svelte';
   import { form } from '../lib/state.svelte';
   const themes = [{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Match device' }] as const;
-  // Hues match the index's accent presets; neutral keeps Amaterasu's black-and-white look.
-  const accents = [
-    { value: 'neutral', label: 'Neutral', color: 'oklch(0.62 0 0)' }, { value: 'blue', label: 'Blue', color: 'oklch(0.62 0.14 250)' },
-    { value: 'violet', label: 'Violet', color: 'oklch(0.62 0.14 295)' }, { value: 'rose', label: 'Rose', color: 'oklch(0.62 0.14 10)' },
-    { value: 'amber', label: 'Amber', color: 'oklch(0.72 0.13 70)' }, { value: 'green', label: 'Green', color: 'oklch(0.64 0.13 150)' },
-    { value: 'teal', label: 'Teal', color: 'oklch(0.64 0.11 195)' }
-  ];
 </script>
 <section id="appearance" class="gen-section" aria-labelledby="appearance-heading">
   <header class="section-head"><span class="section-index numeric" aria-hidden="true">3</span><div><h2 id="appearance-heading" tabindex="-1">Appearance</h2><p>Name your index, pick its look, and choose what each file row shows.</p></div></header>
@@ -16,15 +9,9 @@
     <div class="panel-head"><h3 id="look-title" class="panel-title">Look</h3></div>
     <div class="panel-body">
       <div class="field"><label for="site-name">Site name</label><input id="site-name" bind:value={form.siteName} placeholder="Amaterasu Index" /><p class="note small muted">Shown in the browser tab and on the sign-in page.</p></div>
-      <div class="form-row">
-        <div class="field"><span class="field-label" id="theme-label">Default theme</span>
-          <div class="segmented" role="radiogroup" aria-labelledby="theme-label">{#each themes as theme (theme.value)}<button type="button" role="radio" aria-checked={form.theme === theme.value} onclick={() => form.theme = theme.value}>{theme.label}</button>{/each}</div>
-          <p class="note small muted">Visitors can still switch with the sun and moon button.</p>
-        </div>
-        <div class="field"><span class="field-label" id="accent-label">Accent tint</span>
-          <div class="swatches" role="radiogroup" aria-labelledby="accent-label">{#each accents as accent (accent.value)}<button type="button" class="swatch" role="radio" aria-checked={form.accent === accent.value} aria-label={accent.label} title={accent.label} style:--swatch={accent.color} onclick={() => form.accent = accent.value}></button>{/each}</div>
-          <p class="note small muted">A subtle tint on panels and the sidebar.</p>
-        </div>
+      <div class="field"><span class="field-label" id="theme-label">Default theme</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="theme-label">{#each themes as theme (theme.value)}<button type="button" role="radio" aria-checked={form.theme === theme.value} onclick={() => form.theme = theme.value}>{theme.label}</button>{/each}</div>
+        <p class="note small muted">Visitors can still switch with the sun and moon button.</p>
       </div>
     </div>
   </section>

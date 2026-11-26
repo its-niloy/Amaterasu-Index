@@ -1,4 +1,6 @@
 import { createMiddleware } from 'hono/factory';
+import type { Context } from 'hono';
+import { DRIVE_PATH, COMMAND } from '../paths';
 import { HTTPException } from 'hono/http-exception';
 import { getCookie } from 'hono/cookie';
 import type { AppEnv, Env } from '../types';
@@ -8,7 +10,6 @@ export const COOKIE = 'amaterasu_admin';
 export const VIEWER_COOKIE = 'amaterasu_viewer';
 /** Default session length; SESSION_DAYS overrides it. */
 export const SESSION_TTL = 8 * 60 * 60;
-export const LINK_TTL = 24 * 60 * 60;
 const encoder = new TextEncoder();
 export function base64url(bytes: Uint8Array) { return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', ''); }
 export function unbase64url(value: string) { return Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0)); }
@@ -66,17 +67,6 @@ export async function checkViewerPassword(env: Env, username: string, password: 
   return found;
 }
 
-/** Download links that work without a session (for a separate download domain). */
-export async function signLink(env: Env, id: string, expires = Math.floor(Date.now() / 1000 / 3600) * 3600 + LINK_TTL) {
-  return `exp=${expires}&sig=${await sign(await linkKey(env), `${id}.${expires}`)}`;
-}
-export async function verifyLink(env: Env, id: string, exp = '', signature = '') {
-  if (!/^\d{10}$/.test(exp) || !/^[A-Za-z0-9_-]{43}$/.test(signature)) return false;
-  const seconds = Number(exp), now = Date.now() / 1000;
-  if (seconds <= now || seconds > now + LINK_TTL + 3600) return false;
-  return check(await linkKey(env), `${id}.${exp}`, signature);
-}
-
 export const session = createMiddleware<AppEnv>(async (c, next) => {
   c.set('admin', await verifySession(c.env, getCookie(c, COOKIE)));
   c.set('viewer', await verifyViewer(c.env, getCookie(c, VIEWER_COOKIE)));
@@ -96,19 +86,33 @@ export const sameOrigin = createMiddleware<AppEnv>(async (c, next) => {
 });
 export function isPrivateIndex(env: Env) { return settings(env).privateIndex; }
 const MEDIA = /^\/(?:api\/)?(?:raw|thumb|export)\/([A-Za-z0-9_-]{1,128})/;
+type Kind = 'open' | 'page' | 'api' | 'media' | 'signed';
+/** What a request reaches: the app's pages, its API, a file, or a signed download link. */
+function classify(c: Context<AppEnv>): Kind {
+  const url = new URL(c.req.url), path = url.pathname, read = c.req.method === 'GET' || c.req.method === 'HEAD';
+  if (path.startsWith('/api/auth/') || path === '/api/config' || path === '/logout') return 'open';
+  if (path === '/download.aspx') return 'signed';
+  if (MEDIA.test(path)) return 'media';
+  if (path.startsWith('/api/') || path === '/findpath' || (path === '/' && url.searchParams.has('driveid'))) return 'api';
+  const command = COMMAND.exec(path);
+  if (command) return read && command[2] === 'search' ? 'page' : 'api';
+  const drive = DRIVE_PATH.exec(path);
+  if (drive) return !read ? 'api' : !drive[2] || drive[2].endsWith('/') || url.searchParams.has('a') ? 'page' : 'media';
+  return 'page';
+}
 export const viewerGate = createMiddleware<AppEnv>(async (c, next) => {
-  const path = c.req.path, media = MEDIA.exec(path);
-  // A signed link (download domain) is valid on its own.
-  if (media && c.req.query('sig') && await verifyLink(c.env, media[1], c.req.query('exp'), c.req.query('sig'))) return next();
   if (!isPrivateIndex(c.env) || c.get('admin') || c.get('viewer')) return next();
+  const kind = classify(c), s = settings(c.env);
   // The app's pages hold no Drive data and must load to show the sign-in page; the API and file links stay gated.
-  if (!media && !path.startsWith('/api/')) return next();
-  if (path.startsWith('/api/auth/') || path === '/api/config') return next();
-  if (media && !settings(c.env).protectLinks) return next();
+  if (kind === 'open' || kind === 'page') return next();
+  // Signed download links stand on their own, unless anonymous downloads are turned off.
+  if (kind === 'signed' && s.anonymousLinks) return next();
+  if (kind === 'media' && !s.protectLinks) return next();
   // Download managers can still use HTTP Basic authentication on file links.
   let user = '', password = '';
   try { const decoded = new TextDecoder().decode(Uint8Array.from(atob((c.req.header('Authorization') || '').replace(/^Basic /i, '')), x => x.charCodeAt(0))); const colon = decoded.indexOf(':'); if (colon >= 0) { user = decoded.slice(0, colon); password = decoded.slice(colon + 1); } } catch { /* Invalid credentials are rejected below. */ }
   if (user && await checkViewerPassword(c.env, user, password)) { c.set('viewer', user); return next(); }
   // The app shows its own sign-in page; only direct file links ask the browser for a password.
-  return c.json({ error: 'Viewer sign-in required.', signIn: true }, 401, media ? { 'WWW-Authenticate': 'Basic realm="Amaterasu Index", charset="UTF-8"' } : {});
+  const file = kind === 'media' || kind === 'signed';
+  return c.json({ error: 'Viewer sign-in required.', signIn: true }, 401, file ? { 'WWW-Authenticate': 'Basic realm="Amaterasu Index", charset="UTF-8"' } : {});
 });

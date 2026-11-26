@@ -6,7 +6,7 @@
   import FileActions from './FileActions.svelte';
   import Checkbox from './Checkbox.svelte';
   import { bytes, date } from '../lib/format';
-  import { previewUrl, downloadUrl, canDownload } from '../lib/api';
+  import { itemUrl, downloadUrl, canDownload } from '../lib/api';
   import { appState } from '../lib/stores.svelte';
   let { files, grid = false, selected = [], onselect, onmanage, manageable = false }: { files: DriveFile[]; grid?: boolean; selected?: string[]; onselect?: (id: string) => void; onmanage?: (action: 'rename' | 'move' | 'trash', file: DriveFile) => void; manageable?: boolean } = $props();
   const showSize = $derived(appState.config?.display?.showSizes !== false), showDate = $derived(appState.config?.display?.showModified !== false);
@@ -16,7 +16,7 @@
   <ul class="rows" aria-label="Files">
     {#each files as file (file.id)}
       {@const folder = file.mimeType === FOLDER_MIME}
-      {@const href = folder ? '/open/' + encodeURIComponent(file.id) : previewUrl(file.id)}
+      {@const href = itemUrl(file)}
       <li class="row card file-row" class:is-selected={selected.includes(file.id)}>
         {#if onselect}<Checkbox class="file-select" label={'Select ' + file.name} checked={selected.includes(file.id)} onchange={() => onselect?.(file.id)} />{:else}<span class="check-spacer"></span>{/if}
         <a class="file-identity" {href}><span class="tile file-tile">{#if grid && file.mimeType.startsWith('image/')}<img src={'/api/thumb/' + file.id} alt="" loading="lazy" onerror={(e) => (e.currentTarget as HTMLImageElement).style.display = 'none'} />{/if}<Icon name={fileIcon(file.mimeType, file.name)} size={grid ? 30 : 20} /></span><span class="row-main"><span class="row-title truncate" title={file.name}>{file.name}</span>{#if grid}<span class="row-note">{folder ? 'Folder' : showSize ? bytes(file.size) : ''}</span>{/if}</span></a>

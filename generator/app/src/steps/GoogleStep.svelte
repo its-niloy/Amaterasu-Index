@@ -126,15 +126,38 @@
     </section>
     <aside class="panel panel-pad guide" aria-labelledby="guide-title">
       {#if form.auth === 'oauth'}
-        <h3 id="guide-title" class="panel-title">First time? Create a client</h3>
-        <ol class="guide-steps">
-          <li>In <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud Console</a>, create a project.</li>
-          <li>Enable the <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Drive API</a>.</li>
-          <li>In <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google Auth Platform</a>, set up the consent screen for <strong>External</strong> users, then choose <strong>Publish app</strong> under Audience. Tokens from apps left in <em>Testing</em> stop working after 7 days.</li>
-          <li>Under <strong>Clients</strong>, create a <strong>Web application</strong> client and add an authorized redirect URI. For one-click sign-in, add:</li>
-        </ol>
-        <CopyValue value={callback} label="Redirect URI" />
-        <p class="small muted">Or add <code>{LOCALHOST}</code> and use <strong>Copy and paste</strong> sign-in. Then copy the client ID and secret into the form. Google may take a few minutes to apply a new redirect URI.</p>
+        <div class="client-guide-head">
+          <h3 id="guide-title" class="panel-title">Create your OAuth client</h3>
+          <p>New here? Follow these three steps in Google Cloud.</p>
+        </div>
+        <div class="client-guide-steps">
+          <details class="disclosure client-guide-step" name="client-setup" open>
+            <summary>1. Prepare a project</summary>
+            <div class="disclosure-body">
+              <p><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Create a Google Cloud project</a>, then enable the <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Drive API</a>.</p>
+            </div>
+          </details>
+          <details class="disclosure client-guide-step" name="client-setup">
+            <summary>2. Set up consent</summary>
+            <div class="disclosure-body">
+              <p>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google Auth Platform</a> and choose <strong>External</strong> users. Under <strong>Audience</strong>, select <strong>Publish app</strong>.</p>
+              <p class="muted">Apps left in Testing have refresh tokens that expire after 7 days.</p>
+            </div>
+          </details>
+          <details class="disclosure client-guide-step" name="client-setup">
+            <summary>3. Get your credentials</summary>
+            <div class="disclosure-body">
+              <p>Under <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Clients</a>, create a <strong>Web application</strong>.</p>
+              <div class="field">
+                <span class="field-label">Authorized redirect URI</span>
+                <p class="muted">For {method === 'popup' ? 'One click' : 'Copy and paste'} sign-in, add this address:</p>
+                {#key method}<CopyValue value={method === 'popup' ? callback : LOCALHOST} label="Redirect URI" multiline />{/key}
+              </div>
+              <p class="muted">A new URI may take a few minutes to apply.</p>
+            </div>
+          </details>
+        </div>
+        <p class="client-guide-end">Then paste the client ID and secret into the form.</p>
       {:else}
         <h3 id="guide-title" class="panel-title">Create a service account</h3>
         <ol class="guide-steps">

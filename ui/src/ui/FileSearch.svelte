@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon, { fileIcon } from './Icon.svelte';
-  import { api, message, previewUrl } from '../lib/api';
+  import { api, message, itemUrl, searchUrl } from '../lib/api';
   import { appState, navigate } from '../lib/stores.svelte';
   import { bytes, displayPath } from '../lib/format';
   import { floating } from '../lib/floating';
@@ -40,7 +40,7 @@
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const page = await api.search(q, appState.config?.searchAll ? { scope: 'all' } : { path: folder }, controller.signal);
+        const page = await api.search(q, appState.config?.searchAll ? { scope: 'all' } : { scope: 'drive' }, controller.signal);
         if (controller.signal.aborted) return;
         const selectedId = results[active]?.id;
         results = page.files.slice(0, 6);
@@ -53,8 +53,8 @@
     return () => { clearTimeout(timer); controller.abort(); };
   });
 
-  function allResults() { open = false; navigate('/search?' + new URLSearchParams({ path, q: query.trim() })); }
-  function choose(file: DriveFile) { open = false; navigate(file.mimeType === FOLDER_MIME ? '/open/' + encodeURIComponent(file.id) : previewUrl(file.id)); }
+  function allResults() { open = false; navigate(searchUrl(query.trim()) + (path !== '/' ? '&path=' + encodeURIComponent(path) : '')); }
+  function choose(file: DriveFile) { open = false; navigate(itemUrl(file)); }
   async function keys(event: KeyboardEvent) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault(); open = true;
@@ -74,7 +74,7 @@
 
 <form bind:this={form} class="search-trigger topbar-search" role="search" onsubmit={(event) => { event.preventDefault(); allResults(); }} onfocusout={blur}>
   <button class="search-submit" type="submit" aria-label="Search files"><Icon name="search" size={16} /></button>
-  <input id="file-search" type="search" role="combobox" bind:value={query} placeholder="Search files…" aria-label="Search files in this folder" aria-keyshortcuts="Control+F Meta+F" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={visible} aria-controls={visible ? id : undefined} aria-activedescendant={visible && active >= 0 && results[active] ? `${id}-${results[active].id}` : undefined} autocomplete="off" oninput={() => open = true} onfocus={() => open = true} onkeydown={keys} />
+  <input id="file-search" type="search" role="combobox" bind:value={query} placeholder="Search files…" aria-label="Search this drive" aria-keyshortcuts="Control+F Meta+F" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={visible} aria-controls={visible ? id : undefined} aria-activedescendant={visible && active >= 0 && results[active] ? `${id}-${results[active].id}` : undefined} autocomplete="off" oninput={() => open = true} onfocus={() => open = true} onkeydown={keys} />
   <span class="search-keys" aria-hidden="true"><kbd>{isMac ? '⌘' : 'Ctrl'}</kbd><kbd>F</kbd></span>
 </form>
 
@@ -88,7 +88,7 @@
         </li>
       {/each}
     </ul>
-    {#if !results.length && !busy && !error}<p class="suggestion-empty">No matching files in this folder. Try another name or open all results to include subfolders.</p>{/if}
+    {#if !results.length && !busy && !error}<p class="suggestion-empty">No matching files in this drive. Try another name, or open all results to use filters.</p>{/if}
     {#if error}<div class="suggestion-error" role="alert"><p>{error} Open all results to retry your search.</p></div>{/if}
     <button class="suggestion-all" type="button" tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={allResults}><span>View all results</span><span class="cluster small">Enter<Icon name="chevron" size={14} /></span></button>
   </div>

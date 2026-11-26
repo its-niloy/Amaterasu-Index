@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { DriveFile } from '../../../shared/types';
   import { FOLDER_MIME } from '../../../shared/types';
-  import { previewUrl, downloadUrl, canDownload } from '../lib/api';
+  import { itemUrl, downloadUrl, canDownload } from '../lib/api';
   import CopyButton from './CopyButton.svelte';
   import Icon from './Icon.svelte';
   import { toast, appState } from '../lib/stores.svelte';
@@ -14,9 +14,9 @@
   async function clearSelection() { onclear(); await tick(); document.querySelector<HTMLInputElement>('.select-all input')?.focus({ preventScroll: true }); }
   let downloading = $state(false), started = $state(false);
   const downloadable = $derived(files.filter(file => canDownload(file, appState.config)));
-  const shareLinks = $derived(files.map(file => location.origin + (file.mimeType === FOLDER_MIME ? '/open/' + encodeURIComponent(file.id) : previewUrl(file.id))).join('\n'));
+  const shareLinks = $derived(files.map(file => location.origin + itemUrl(file)).join('\n'));
   function downloadLinks() {
-    const links = files.map(file => (file.mimeType === FOLDER_MIME ? location.origin + '/open/' + encodeURIComponent(file.id) : new URL(downloadUrl(file), location.origin).href)).join('\n');
+    const links = files.map(file => (file.mimeType === FOLDER_MIME ? location.origin + itemUrl(file) : new URL(downloadUrl(file), location.origin).href)).join('\n');
     const url = URL.createObjectURL(new Blob([links + '\n'], { type: 'text/plain;charset=utf-8' }));
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'selected-file-links.txt'; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);

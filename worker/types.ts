@@ -42,5 +42,16 @@ export interface Env extends Omit<Cloudflare.Env, 'DRIVE_ID' | 'DRIVE_SCOPE' | '
   CONTACT_LINK?: string;
   SHOW_CREDIT?: string;
   DEBUG?: string;
+  FILES_PAGE_SIZE?: string;
+  SEARCH_PAGE_SIZE?: string;
+  LINK_EXPIRY_DAYS?: string;
+  LINK_IP_LOCK?: string;
+  DISABLE_ANONYMOUS_DOWNLOAD?: string;
+  CORS_DOWNLOADS?: string;
+  DIRECT_LINK_PROTECTION?: string;
+  FOLDER_PASSWORDS?: string;
+  BLOCKED_REGIONS?: string;
+  BLOCKED_ASNS?: string;
+  RENDER_HEAD_MD?: string;
 }
-export type AppEnv = { Bindings: Env; Variables: { drive: DriveClient; admin: boolean; viewer: string } };
+export type AppEnv = { Bindings: Env; Variables: { drive: DriveClient; admin: boolean; viewer: string; driveIndex: number } };

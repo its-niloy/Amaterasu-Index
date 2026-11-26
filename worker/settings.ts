@@ -12,6 +12,7 @@ const flag = (value: string | undefined, fallback: boolean) => value === undefin
 const list = (value: string | undefined) => (value || '').split(/[\s,;]+/).map(v => v.trim().toLowerCase()).filter(Boolean);
 function json<T>(value: string | undefined, fallback: T): T { if (!value) return fallback; try { return JSON.parse(value) as T; } catch { return fallback; } }
 
+const clamp = (value: string | undefined, fallback: number, min: number, max: number) => { const n = Math.round(Number(value)); return value && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback; };
 // Cheap to build, and always reflects the current variables.
 export function settings(env: Env) { return build(env); }
 
@@ -42,11 +43,17 @@ function build(env: Env) {
     sessionSeconds: Number.isFinite(days) && days > 0 ? Math.min(Math.round(days * 86400), 90 * 86400) : 8 * 3600,
     protectLinks: env.PROTECT_FILE_LINK === 'true',
     downloadOrigin: origin,
+    // Google Drive Index compatible options.
+    pageSize: clamp(env.FILES_PAGE_SIZE, 100, 10, 1000), searchPageSize: clamp(env.SEARCH_PAGE_SIZE, 100, 10, 1000),
+    linkDays: clamp(env.LINK_EXPIRY_DAYS, 7, 1, 365), linkIpLock: flag(env.LINK_IP_LOCK, false),
+    anonymousLinks: !flag(env.DISABLE_ANONYMOUS_DOWNLOAD, false), corsDownloads: flag(env.CORS_DOWNLOADS, false),
+    directLinkProtection: flag(env.DIRECT_LINK_PROTECTION, false), folderPasswords: flag(env.FOLDER_PASSWORDS, false),
+    blockedRegions: list(env.BLOCKED_REGIONS).map(r => r.toUpperCase()), blockedAsns: list(env.BLOCKED_ASNS).map(Number).filter(Number.isFinite),
     display: {
       theme: (['dark', 'light', 'system'].includes(env.DEFAULT_THEME || '') ? env.DEFAULT_THEME : 'dark') as 'dark' | 'light' | 'system',
       accent, accentName: Object.keys(ACCENTS).find(k => ACCENTS[k] === accent) || 'neutral',
       showSizes: flag(env.SHOW_FILE_SIZE, true), showModified: flag(env.SHOW_MODIFIED, true), showQuota: flag(env.SHOW_QUOTA, true),
-      renderReadme: flag(env.RENDER_README, false),
+      renderReadme: flag(env.RENDER_README, true), renderHead: flag(env.RENDER_HEAD_MD, true),
       videoDownload: !flag(env.DISABLE_VIDEO_DOWNLOAD, false), audioDownload: !flag(env.DISABLE_AUDIO_DOWNLOAD, false)
     },
     footer: {

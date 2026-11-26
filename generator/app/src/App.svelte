@@ -31,11 +31,6 @@
     </header>
     <main id="main" tabindex="-1" class="dense">
       <div class="page generator-page">
-        <header class="page-head">
-          <h1>Create your Worker</h1>
-          <p>Fill in the sections below to get one <code>worker.js</code> for Amaterasu Index, then paste it into a Cloudflare Worker. No command line needed.</p>
-          <div class="privacy-note small"><Icon name="shield" size={16} /><p>Everything happens in your browser. Your keys and passwords are kept only in this tab and are sent only to Google, to sign in and check your drives. The page cannot contact any other server, and nothing is saved: closing the tab clears it.</p></div>
-        </header>
         <GoogleStep />
         <DrivesStep />
         <AppearanceStep />

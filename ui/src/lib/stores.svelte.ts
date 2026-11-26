@@ -1,5 +1,5 @@
 import type { Breadcrumb, PublicConfig, DriveAboutResponse, DriveFile } from '../../../shared/types';
-import { api } from './api';
+import { api, parseLocation, setActiveDrive } from './api';
 export const appState = $state({
   url: new URL(location.href),
   config: null as PublicConfig | null,
@@ -8,11 +8,21 @@ export const appState = $state({
   quotaError: '',
   breadcrumbs: [] as Breadcrumb[],
   currentPath: '/',
+  drive: 0,
   directory: { path: '', files: [] as DriveFile[], updated: 0 },
   scheme: document.documentElement.dataset.scheme === 'light' ? 'light' : 'dark',
   toasts: [] as { id: number; text: string; tone: 'success' | 'info' }[]
 });
-export function navigate(url: string) { history.pushState(null, '', url); appState.url = new URL(location.href); window.scrollTo(0, 0); }
+/** Reads the address bar: `/N:/path` selects drive N (Google Drive Index style); other pages keep the drive or take `?drive=N`. */
+export function syncLocation() {
+  appState.url = new URL(location.href);
+  const parsed = parseLocation(appState.url.pathname), query = appState.url.searchParams.get('drive');
+  const drive = parsed ? parsed.drive : query !== null ? Number(query) : appState.drive;
+  appState.drive = Number.isInteger(drive) && drive >= 0 ? drive : 0; setActiveDrive(appState.drive);
+}
+export function navigate(url: string) { history.pushState(null, '', url); syncLocation(); window.scrollTo(0, 0); }
+/** Replaces the address without a history entry (redirects). */
+export function redirect(url: string) { history.replaceState(null, '', url); syncLocation(); }
 export function toggleTheme() { appState.scheme = appState.scheme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.scheme = appState.scheme; try { localStorage.setItem('amaterasu-scheme', appState.scheme); } catch { /* Theme still works without storage. */ } }
 export function toast(text: string, tone: 'success' | 'info' = 'success') { const id = Date.now() + Math.random(); appState.toasts.push({ id, text, tone }); setTimeout(() => { appState.toasts = appState.toasts.filter(t => t.id !== id); }, 5000); }
 export async function refreshConfig() { try { appState.config = await api.config(); appState.configError = ''; document.title = appState.config.siteName; applyDisplay(); } catch (error) { appState.configError = error instanceof Error ? error.message : 'Could not connect to Drive.'; } }
@@ -39,3 +49,5 @@ export async function endSession() {
   }
   await refreshConfig();
 }
+
+syncLocation();

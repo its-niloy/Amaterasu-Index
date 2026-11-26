@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import app from '../worker/index';
-import { signSession, signLink } from '../worker/middleware/auth';
+import { signSession } from '../worker/middleware/auth';
 import { settings, safeLink, emailAllowed } from '../worker/settings';
 import { fakeDrive } from './fake-drive';
 
@@ -25,23 +25,23 @@ test('service account keys sign a JWT assertion instead of using a refresh token
   assert.equal(broken.status, 503);
 });
 
-test('several drives appear as top-level folders with scoped paths', async t => {
+test('several drives are addressed by index, like Google Drive Index (/0:, /1:)', async t => {
   const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
-  const env = { ...fake.env, ROOT_LABEL: '', DRIVES: JSON.stringify([{ id: 'root', name: 'Main' }, { id: 'outside-root', name: 'Archive' }]) };
-  const top = await (await app.request('https://index.test/api/files?path=/', {}, env)).json() as any;
-  assert.deepEqual(top.files.map((f: any) => f.name), ['Main', 'Archive']);
-  assert.equal(top.breadcrumbs[0].name, 'All drives');
-  const archive = await (await app.request('https://index.test/api/files?path=/Archive/', {}, env)).json() as any;
+  const env = { ...fake.env, DRIVES: JSON.stringify([{ id: 'root', name: 'Main' }, { id: 'outside-root', name: 'Archive' }]) };
+  const first = await (await app.request('https://index.test/api/files?path=/', {}, env)).json() as any;
+  assert.equal(first.drive, 0); assert.equal(first.breadcrumbs[0].name, 'Main');
+  const archive = await (await app.request('https://index.test/api/files?drive=1&path=/', {}, env)).json() as any;
   assert.deepEqual(archive.files.map((f: any) => f.id), ['outside']);
-  assert.equal(archive.breadcrumbs[1].name, 'Archive');
+  assert.equal(archive.breadcrumbs[0].name, 'Archive'); assert.equal(archive.drive, 1);
+  // Looking up by ID finds whichever drive holds the item.
   const located = await (await app.request('https://index.test/api/file/outside', {}, env)).json() as any;
-  assert.equal(located.path, '/Archive/private.txt');
-  assert.equal((await app.request('https://index.test/api/files?path=/Missing/', {}, env)).status, 404);
-  const admin = { Cookie: `amaterasu_admin=${await signSession(env)}` };
-  const folder = await app.request('https://index.test/api/manage/folder', { ...json({ path: '/', name: 'New' }), headers: { ...json({}).headers, ...admin } }, env);
-  assert.equal(folder.status, 400);
+  assert.deepEqual([located.drive, located.path], [1, '/private.txt']);
+  const config = await (await app.request('https://index.test/api/config', {}, env)).json() as any;
+  assert.deepEqual(config.drives, [{ name: 'Main' }, { name: 'Archive' }]);
   const search = await (await app.request('https://index.test/api/search?path=/&q=private', {}, env)).json() as any;
-  assert.deepEqual(search.files.map((f: any) => f.id), ['outside']);
+  assert.deepEqual(search.files, []);
+  const search1 = await (await app.request('https://index.test/api/search?drive=1&path=/&q=private', {}, env)).json() as any;
+  assert.deepEqual(search1.files.map((f: any) => f.id), ['outside']);
 });
 
 test('search everywhere queries each drive and is off unless enabled', async t => {
@@ -126,16 +126,17 @@ test('Google sign-in admits listed accounts and domains, and makes admin emails 
   assert.equal(emailAllowed('a@notexample.com', ['@example.com']), false);
 });
 
-test('download domain links are signed and pass the link gate on their own', async t => {
+test('download domain links are signed download.aspx links that pass the gate on their own', async t => {
   const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
   const env = { ...fake.env, DOWNLOAD_ORIGIN: 'https://dl.example.test/', INDEX_PASSWORD: 'v', PROTECT_FILE_LINK: 'true' };
   const viewer = { headers: { Authorization: 'Basic ' + btoa('viewer:v') } };
   const listing = await (await app.request('https://index.test/api/files?path=/Projects/', viewer, env)).json() as any;
   const link = new URL(listing.files[0].downloadUrl);
-  assert.equal(link.origin, 'https://dl.example.test');
+  assert.equal(link.origin + link.pathname, 'https://dl.example.test/download.aspx');
+  assert.equal(link.searchParams.get('file'), 'file-a');
   assert.equal((await app.request('https://dl.example.test' + link.pathname + link.search, {}, env)).status, 200);
-  assert.equal((await app.request('https://dl.example.test' + link.pathname + link.search.replace(/sig=../, 'sig=xx'), {}, env)).status, 401);
-  assert.equal((await app.request(`https://dl.example.test/api/raw/outside?download=1&${await signLink(env, 'file-a')}`, {}, env)).status, 401, 'a signature only opens its own file');
+  assert.equal((await app.request('https://dl.example.test' + link.pathname + link.search.replace(/mac=../, 'mac=00'), {}, env)).status, 401);
+  assert.equal((await app.request('https://dl.example.test' + link.pathname + link.search.replace('file=file-a', 'file=outside'), {}, env)).status, 401, 'a signature only opens its own file');
 });
 
 test('video and audio downloads can be turned off without breaking playback', async t => {

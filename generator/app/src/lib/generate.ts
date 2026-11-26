@@ -1,5 +1,6 @@
 import { form, emailList, loginClient, downloadOrigin } from './state.svelte';
 import { driveIdFrom } from './google';
+import { configSource } from '../../../src/config-source';
 
 const MARKER = '/*@@AMATERASU_CONFIG@@*/';
 let template: Promise<string> | null = null;
@@ -63,7 +64,7 @@ export async function generate(): Promise<string> {
   const source = await loadTemplate();
   const { values, secrets } = settings();
   const config = form.embed ? { ...values, ...secrets } : values;
-  return source.replace(MARKER + '{}', () => MARKER + JSON.stringify(config));
+  return source.replace(MARKER + '{}', () => configSource(config));
 }
 
 export function download(code: string) {

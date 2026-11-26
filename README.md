@@ -21,7 +21,11 @@ Browse · Stream · Share: one Cloudflare Worker, no server to babysit.
   <a href="#"><img src="https://img.shields.io/badge/Storage-Google_Drive-1FA463?style=for-the-badge&logo=googledrive&logoColor=white" alt="Google Drive"></a>
 </p>
 
-**[🪄 Generator](#method-a-the-generator--recommended)** • **[🚀 Deploy](#deployment)** • **[🔧 Configuration](#configuration-reference)** • **[❓ FAQ](#faq--troubleshooting)**
+<p align="center">
+  <a href="https://amaterasu-index-generator.vercel.app"><img src="https://img.shields.io/badge/Open_Generator-Build_Your_Worker-F05A28?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Open Generator — Build Your Worker"></a>
+</p>
+
+**[🪄 Generator](https://amaterasu-index-generator.vercel.app)** • **[🚀 Deploy](#deployment)** • **[🔧 Configuration](#configuration-reference)** • **[❓ FAQ](#faq--troubleshooting)**
 
 </div>
 
@@ -44,7 +48,6 @@ Browse · Stream · Share: one Cloudflare Worker, no server to babysit.
 - [📐 Limits & Behaviour](#limits--behaviour)
 - [🧪 Local Development](#local-development)
 - [❓ FAQ & Troubleshooting](#faq--troubleshooting)
-- [🙏 Acknowledgments & Credits](#acknowledgments--credits)
 - [📜 License](#license)
 
 ---
@@ -204,7 +207,7 @@ Pick **one** way for the index to reach your files.
 
 The generator is a one-page site that asks friendly questions and hands you a finished `worker.js`. It runs **entirely in your browser**: your keys go only to Google, its security policy blocks every other connection, and closing the tab forgets everything.
 
-1. Open the generator (host your own in two clicks, see below).
+1. **[🪄 Open the Generator](https://amaterasu-index-generator.vercel.app)** (or host your own in two clicks, see below).
 2. Work through the six sections: **Connect Google Drive → Drives → Appearance → Access → Downloads & advanced → Generate & deploy**.
 3. Click **Download worker.js**.
 
@@ -343,6 +346,49 @@ Every setting is a Worker Variable (or Secret). The generator fills them in for 
 | `DISABLE_AUDIO_DOWNLOAD` | `true` | off | The same for audio. |
 | `DOWNLOAD_ORIGIN` | `https://` URL | n/a | A second Worker running the same code. Download buttons use it, with signed links valid for about a day. |
 | `DEBUG` | `true` | off | Writes error details to **Workers → your Worker → Logs**. Visitors never see them. |
+
+### 6. Google Drive Index options
+
+The same switches the original [Google Drive Index](https://gitlab.com/GoogleDriveIndex/Google-Drive-Index) offers, under their Amaterasu names.
+
+| Variable | GDI name | Default | Description |
+|---|---|---|---|
+| `FILES_PAGE_SIZE` | `files_list_page_size` | `100` | Items per page in a folder (10–1000). More pages load as you scroll. |
+| `SEARCH_PAGE_SIZE` | `search_result_list_page_size` | `100` | Results per page when searching a drive. |
+| `FOLDER_PASSWORDS` | `enable_password_file_verify` | off | A `.password` file in a folder protects it. Its first line is the password, and it covers subfolders and files inside too. |
+| `LINK_EXPIRY_DAYS` | `file_link_expiry` | `7` | How long `/download.aspx` links last. |
+| `LINK_IP_LOCK` | `enable_ip_lock` | off | A `/download.aspx` link only works from the IP address it was made for. |
+| `DISABLE_ANONYMOUS_DOWNLOAD` | `disable_anonymous_download` | off | On a private index, `/download.aspx` links also need a sign-in. |
+| `CORS_DOWNLOADS` | `enable_cors_file_down` | off | Lets other websites fetch files (`Access-Control-Allow-Origin: *`). |
+| `DIRECT_LINK_PROTECTION` | `direct_link_protection` | off | File links only work when opened from this site; others see a "Continue" page. |
+| `BLOCKED_REGIONS` | `blocked_region` | n/a | Country codes to refuse, e.g. `CN,RU`. |
+| `BLOCKED_ASNS` | `blocked_asn` | n/a | Network (ASN) numbers to refuse. |
+| `RENDER_HEAD_MD` | `render_head_md` | on | Shows a folder's `HEAD.md` above its files (`false` hides it). |
+
+`RENDER_README` (`render_readme_md`) is on by default too. `DRIVES` plays the role of GDI's `roots`.
+
+<a id="gdi-compatibility"></a>
+### Google Drive Index compatibility
+
+Amaterasu Index answers at the same addresses as Google Drive Index, so old links, bookmarks and download-manager setups keep working.
+
+| Address | What you get |
+|---|---|
+| `/` | The first drive (`/0:/`), or a list of drives when there are several |
+| `/0:/Folder/` · `/1:/Folder/` | A folder in drive 0, 1, … |
+| `/0:/Folder/file.mkv` | **The file itself** (streams, supports resume). Add `?inline=true` to open it in the browser |
+| `/0:/Folder/file.mkv?a=view` | The preview page |
+| `/0:search?q=word` | Search a drive |
+| `/download.aspx?file=…&expiry=…&mac=…` | Signed, expiring download links |
+| `/findpath?id=…` · `/0:findpath?id=…` · `/?driveid=…` | Open any file or folder by its Google Drive ID |
+| `POST /0:/Folder/` | Folder listing JSON: `{ nextPageToken, curPageIndex, data: { files } }`, with `page_token`, `page_index` and `password` |
+| `POST /0:search` · `POST /0:id2path` · `POST /0:fallback` · `GET /0:quota` | GDI's search, ID-to-path, by-ID listing and storage APIs |
+| `/logout` | Signs out |
+
+Google Docs, Sheets and Slides download as Office files by default; add `?fmt=pdf`, `docx`, `txt`, `xlsx`, `csv` or `pptx` for another format.
+
+> [!NOTE]
+> A few GDI behaviours are deliberately **safer** here: links are signed with keys derived from your own credentials (not a shared sample key), sessions never store your password, `.password` files can't be downloaded, search results never include files outside your drives, and GDI's open `/copy` endpoint isn't offered.
 
 ---
 
@@ -519,21 +565,6 @@ Upload sessions are tied to your credentials and drive settings, so a deploy tha
 **Generator users:** open the generator, fill it in again, and paste the new `worker.js` over the old one. **CLI users:** pull the latest code and run `npm run deploy`. **GitHub Actions:** push to `main`.
 
 </details>
-
----
-
-<a id="acknowledgments--credits"></a>
-## 🙏 Acknowledgments & Credits
-
-Amaterasu Index stands on the shoulders of others.
-
-> [!IMPORTANT]
-> **[Amaterasu](https://github.com/its-niloy/Amaterasu)** by its-niloy is the design system behind every pixel: its tokens, components, menus, motion and the Blackflare mark. If you like how this looks, give it a ⭐.
-
-> [!IMPORTANT]
-> **[Rin-Index](https://github.com/Chowdhury-Siam/Rin-Index)**, which credits Parveen Bhadoo's Drive Index and **GOIndex**, pioneered the Google-Drive-on-a-Worker idea. This project is a ground-up rewrite; the original source is kept in [`legacy/rin-index/`](legacy/rin-index/) with its attributions.
-
-Also built with [Hono](https://hono.dev), [Svelte](https://svelte.dev), [Lucide](https://lucide.dev), [markdown-it](https://github.com/markdown-it/markdown-it) and [Mona Sans](https://github.com/github/mona-sans). Their licenses ship with the app in [`ui/public/licenses/`](ui/public/licenses/). Full notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 

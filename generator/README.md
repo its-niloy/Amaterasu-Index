@@ -22,7 +22,7 @@ It is built to be hosted publicly, for anyone to use:
 2. Enter the client ID and secret, then **Sign in with Google**. The page gets and verifies a refresh token. A refresh token they already have can be pasted instead.
 3. Work through the sections:
    - **Drives:** one or several drives or folders, and searching all of them at once.
-   - **Appearance:** theme, accent, visible columns, README rendering and footer.
+   - **Appearance:** theme, visible columns, README rendering and footer.
    - **Access:** admin password, visitor accounts, session length and Google sign-in.
    - **Downloads & advanced:** video and audio downloads, a separate download domain, and debug mode.
 
@@ -30,6 +30,8 @@ It is built to be hosted publicly, for anyone to use:
 4. **Download worker.js**, then in Cloudflare open **Workers & Pages → Create → Start with Hello World → Edit code**, paste and deploy.
 
 The generated file has the whole Amaterasu Index UI built in. Credentials are embedded unless *Include credentials in the code* is off. In that case the page lists the secrets to add under **Settings → Variables and Secrets**. Values set there override the embedded ones.
+
+To edit the downloaded file later, change `AMATERASU_CONFIG` at the top of `worker.js`. Settings are grouped by purpose with instructions beside each value. Keep the quotes and commas; optional settings have `//` before their name, which you can remove to enable them. Multi-drive lists, visitor accounts and service account keys use formatted objects inside `JSON.stringify(...)`. The readable Worker code follows, grouped by source module, and packaged website files are at the end. Paste the complete edited file into Cloudflare and deploy again.
 
 ## Local development
 

@@ -42,7 +42,7 @@
           <div><dt>Admin sign-in</dt><dd>{[form.adminPass ? 'password' : '', form.googleLogin && emailList(form.adminEmails).length ? 'Google' : ''].filter(Boolean).join(' and ') || 'Off'}</dd></div>
           <div><dt>Visitors</dt><dd>{form.private ? 'Private · ' + (signIns || 'no sign-in yet') + (form.protectLinks ? ' · links protected' : '') : 'Public'}</dd></div>
           <div><dt>Session</dt><dd>{sessionLabel[form.sessionDays]}</dd></div>
-          <div><dt>Theme</dt><dd>{form.theme === 'system' ? 'Match device' : form.theme === 'light' ? 'Light' : 'Dark'} · {form.accent}</dd></div>
+          <div><dt>Theme</dt><dd>{form.theme === 'system' ? 'Match device' : form.theme === 'light' ? 'Light' : 'Dark'}</dd></div>
           {#if downloadOrigin() && downloadOrigin() !== 'invalid'}<div><dt>Downloads</dt><dd>{downloadOrigin()}</dd></div>{/if}
         </dl>
         <Toggle bind:checked={form.embed} title="Include credentials in the code" text="Easiest: paste and deploy. Turn this off to keep secrets out of the file and add them in Cloudflare instead." />
@@ -64,7 +64,7 @@
         {#if form.googleLogin}<li>Add <code>https://&lt;your Worker address&gt;/api/auth/google/callback</code> as a redirect URI on the {form.auth === 'service' ? 'sign-in' : ''} OAuth client.</li>{/if}
         {#if downloadOrigin() && downloadOrigin() !== 'invalid'}<li>Repeat steps 1 to 3 for a second Worker, and connect it to <code>{downloadOrigin().replace('https://', '')}</code> under <strong>Settings → Domains &amp; Routes</strong>.</li>{/if}
       </ol>
-      <p class="small muted">To change settings later, generate again and paste over the old code. Values in Variables and Secrets override the ones in the code.</p>
+      <p class="small muted">To change settings later, edit <code>AMATERASU_CONFIG</code> at the top of <code>worker.js</code> and deploy again. Values in Variables and Secrets override the ones in the code.</p>
     </aside>
   </div>
   {#if !form.embed && !reason}

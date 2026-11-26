@@ -3,6 +3,10 @@ import { HTTPException } from 'hono/http-exception';
 import type { AppEnv } from '../types';
 import { FOLDER_MIME } from '../../shared/types';
 import { settings } from '../settings';
+import type { Context } from 'hono';
+import type { DriveFile } from '../../shared/types';
+import type { DriveClient } from '../services/drive-client';
+import { requireFolderAccess } from '../services/folder-passwords';
 const media = new Hono<AppEnv>();
 const OFFICE = 'application/vnd.openxmlformats-officedocument.';
 export const EXPORTS: Record<string, { mime: string; extension: string }> = {
@@ -20,28 +24,47 @@ const EXPORT_EXTENSIONS: Record<string, string> = {
   'application/zip': '.zip', 'application/epub+zip': '.epub', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/svg+xml': '.svg'
 };
 function disposition(name: string, attachment: boolean) { return `${attachment ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name).replaceAll("'", '%27')}`; }
-media.get('/raw/:fileId', async c => {
-  const client = c.get('drive'), { file } = await client.contained(c.req.param('fileId'));
+/** Google Drive Index export choices for Workspace files, selected with `?fmt=`. */
+const FORMATS: Record<string, Record<string, string>> = {
+  'application/vnd.google-apps.document': { pdf: 'application/pdf', docx: OFFICE + 'wordprocessingml.document', txt: 'text/plain' },
+  'application/vnd.google-apps.spreadsheet': { pdf: 'application/pdf', xlsx: OFFICE + 'spreadsheetml.sheet', csv: 'text/csv' },
+  'application/vnd.google-apps.presentation': { pdf: 'application/pdf', pptx: OFFICE + 'presentationml.presentation' }
+};
+/**
+ * Streams one Drive file to the visitor. Shared by /api/raw, Google Drive Index direct links (`/0:/path/file`)
+ * and signed `/download.aspx` links, so every route applies the same rules.
+ */
+export async function streamFile(c: Context<AppEnv>, client: DriveClient, file: DriveFile, options: { download: boolean; fmt?: string }) {
   if (file.mimeType === FOLDER_MIME) throw new HTTPException(400, { message: 'Folders cannot be downloaded as a single file. Use Download links.' });
   if (file.capabilities?.canDownload === false) throw new HTTPException(403, { message: 'Google Drive does not allow downloading this file.' });
-  const { display } = settings(c.env), wantsDownload = c.req.query('download') === '1';
+  const s = settings(c.env), { display } = s;
   // Streaming for the built-in player stays available; only saving the file is turned off.
-  if (wantsDownload && !c.get('admin') && ((file.mimeType.startsWith('video/') && !display.videoDownload) || (file.mimeType.startsWith('audio/') && !display.audioDownload))) throw new HTTPException(403, { message: 'Downloads are turned off for this kind of file. You can still play it here.' });
-  const format = EXPORTS[file.mimeType];
+  if (options.download && !c.get('admin') && ((file.mimeType.startsWith('video/') && !display.videoDownload) || (file.mimeType.startsWith('audio/') && !display.audioDownload))) throw new HTTPException(403, { message: 'Downloads are turned off for this kind of file. You can still play it here.' });
+  const chosen = options.fmt ? FORMATS[file.mimeType]?.[options.fmt.toLowerCase()] : undefined;
+  const format = chosen ? { mime: chosen, extension: '.' + options.fmt!.toLowerCase() } : EXPORTS[file.mimeType];
   const headers = new Headers();
-  for (const name of ['Range', 'If-None-Match', 'If-Modified-Since', 'If-Range']) { const value = c.req.header(name); if (value) headers.set(name, value); }
+  for (const name of ['Range', 'If-None-Match', 'If-Modified-Since', 'If-Range']) { const value = c.req.header(name); if (value && !format) headers.set(name, value); }
   const response = await client.request(`/files/${file.id}${format ? '/export' : ''}`, format ? { mimeType: format.mime } : { alt: 'media' }, { headers });
+  if (!response.ok && response.status !== 206 && response.status !== 304) { await response.body?.cancel(); throw new HTTPException(response.status === 404 ? 404 : response.status === 403 ? 403 : 502, { message: response.status === 403 ? 'Google Drive refused this download. It may be over its download quota; try again later.' : 'Google Drive could not send this file. Try again.' }); }
   const out = new Headers();
   for (const name of ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified']) { const value = response.headers.get(name); if (value) out.set(name, value); }
-  out.set('Content-Disposition', disposition(file.name + (format?.extension || ''), wantsDownload));
+  if (format) out.set('Content-Type', format.mime);
+  out.set('Content-Disposition', disposition(file.name + (format?.extension || ''), options.download));
   out.set('Cache-Control', 'private, no-cache');
   // Active documents run on an opaque origin, even when a visitor opens the raw URL directly.
-  out.set('Content-Security-Policy', 'sandbox; default-src \'none\'; media-src \'self\'; img-src \'self\' data:; style-src \'unsafe-inline\'');
+  out.set('Content-Security-Policy', "sandbox; default-src 'none'; media-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'");
   out.set('X-Content-Type-Options', 'nosniff');
+  if (s.corsDownloads) out.set('Access-Control-Allow-Origin', '*');
   return new Response(response.body, { status: response.status, headers: out });
+}
+media.get('/raw/:fileId', async c => {
+  const client = c.get('drive'), { file, drive, ancestors } = await client.locate(c.req.param('fileId'));
+  await requireFolderAccess(c, client.forDrive(drive), ancestors);
+  return streamFile(c, client, file, { download: c.req.query('download') === '1', fmt: c.req.query('fmt') });
 });
 media.get('/export/:fileId', async c => {
-  const client = c.get('drive'), { file } = await client.contained(c.req.param('fileId'));
+  const client = c.get('drive'), { file, drive, ancestors } = await client.locate(c.req.param('fileId'));
+  await requireFolderAccess(c, client.forDrive(drive), ancestors);
   if (file.capabilities?.canDownload === false) throw new HTTPException(403, { message: 'Downloading is disabled for this file.' });
   const requested = c.req.query('mimeType') || EXPORTS[file.mimeType]?.mime || '';
   if (!file.mimeType.startsWith('application/vnd.google-apps.') || !requested || requested.length > 200 || /[\r\n]/.test(requested)) throw new HTTPException(400, { message: 'Choose an export format for a Google Workspace file.' });
@@ -50,7 +73,8 @@ media.get('/export/:fileId', async c => {
   return new Response(response.body, { status: response.status, headers });
 });
 media.get('/thumb/:fileId', async c => {
-  const client = c.get('drive'), { file } = await client.contained(c.req.param('fileId'));
+  const client = c.get('drive'), { file, drive, ancestors } = await client.locate(c.req.param('fileId'));
+  await requireFolderAccess(c, client.forDrive(drive), ancestors);
   const metadata = await client.json<{ thumbnailLink?: string }>(`/files/${file.id}`, { fields: 'thumbnailLink' });
   if (!metadata.thumbnailLink) throw new HTTPException(404, { message: 'No thumbnail is available.' });
   const url = new URL(metadata.thumbnailLink);

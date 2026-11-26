@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fakeDrive } from '../../test/fake-drive';
+import { configSource } from '../src/config-source';
 
 const MARKER = '/*@@AMATERASU_CONFIG@@*/';
 const built = 'dist/worker.template.js';
@@ -15,7 +16,7 @@ async function load(config: Record<string, string>) {
   const source = readFileSync(built, 'utf8');
   assert.equal(source.split(MARKER + '{}').length, 2, 'config marker appears once');
   const file = join(mkdtempSync(join(tmpdir(), 'amaterasu-')), 'worker.mjs');
-  writeFileSync(file, source.replace(MARKER + '{}', () => MARKER + JSON.stringify(config)));
+  writeFileSync(file, source.replace(MARKER + '{}', () => configSource(config)));
   return (await import(pathToFileURL(file).href)).default as { fetch(r: Request, env: object, c: object): Promise<Response> };
 }
 

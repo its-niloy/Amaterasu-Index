@@ -17,18 +17,21 @@ export interface DriveFile {
   thumbnailLink?: string;
   /** Signed link on the separate download domain, when one is configured. */
   downloadUrl?: string;
+  /** Google Drive Index address inside its drive, e.g. `/Folder/file.ext` (when known), and the drive's index. */
+  path?: string;
+  drive?: number;
   capabilities?: { canDownload?: boolean; canRename?: boolean; canTrash?: boolean; canMoveItemWithinDrive?: boolean };
 }
 export interface DriveListResponse { files: DriveFile[]; nextPageToken?: string }
 export interface DriveAboutResponse { storageQuota: { limit?: string; usage?: string; usageInDrive?: string; usageInDriveTrash?: string } }
 export interface Breadcrumb { name: string; path: string; id: string }
-export interface Listing extends DriveListResponse { folder: DriveFile; breadcrumbs: Breadcrumb[]; path: string; totalSize: number | null }
-export interface DisplayConfig { theme: 'dark' | 'light' | 'system'; accent: string; hue: number; tint: number; showSizes: boolean; showModified: boolean; showQuota: boolean; renderReadme: boolean; videoDownload: boolean; audioDownload: boolean }
+export interface Listing extends DriveListResponse { folder: DriveFile; breadcrumbs: Breadcrumb[]; path: string; drive: number; totalSize: number | null }
+export interface DisplayConfig { theme: 'dark' | 'light' | 'system'; accent: string; hue: number; tint: number; showSizes: boolean; showModified: boolean; showQuota: boolean; renderReadme: boolean; renderHead: boolean; videoDownload: boolean; audioDownload: boolean }
 export interface FooterConfig { hidden: boolean; text: string; link: string; contact: string; credit: boolean }
 export interface PublicConfig {
   siteName: string; rootLabel: string; public: boolean; readOnly: boolean; admin: boolean; adminEnabled: boolean; adminPassword: boolean; version: string;
   viewer: string | null; signInRequired: boolean; signIn: { password: boolean; google: boolean; adminGoogle: boolean };
-  multiDrive: boolean; searchAll: boolean; display: DisplayConfig; footer: FooterConfig;
+  multiDrive: boolean; searchAll: boolean; drives: { name: string }[]; folderPasswords: boolean; pageSize: number; display: DisplayConfig; footer: FooterConfig;
 }
 export interface UploadSession { token: string; chunkSize: number; maxChunk: number; total: number }
 export interface UploadProgress { done: boolean; committed: number; file?: DriveFile }

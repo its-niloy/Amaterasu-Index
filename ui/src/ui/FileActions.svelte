@@ -3,7 +3,7 @@
   import type { DriveFile } from '../../../shared/types';
   import { FOLDER_MIME } from '../../../shared/types';
   import Icon from './Icon.svelte';
-  import { previewUrl, downloadUrl, canDownload } from '../lib/api';
+  import { itemUrl, downloadUrl, canDownload } from '../lib/api';
   import { toast, appState } from '../lib/stores.svelte';
   import { floating } from '../lib/floating';
   import { pop, shrink } from '../lib/motion';
@@ -11,7 +11,7 @@
   let open = $state(false), trigger = $state<HTMLButtonElement | null>(null), menu = $state<HTMLDivElement | null>(null), error = $state('');
   const id = $props.id();
   const folder = $derived(file.mimeType === FOLDER_MIME);
-  const href = $derived(folder ? '/open/' + encodeURIComponent(file.id) : previewUrl(file.id));
+  const href = $derived(itemUrl(file));
   function close(restore = true) { open = false; if (restore) trigger?.focus(); }
   async function show() { error = ''; open = true; await tick(); menu?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }
   function manage(action: 'rename' | 'move' | 'trash') { close(); onmanage?.(action, file); }
