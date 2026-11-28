@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/banner-hero.png" alt="Amaterasu Index: your Google Drive, lit up at the edge" width="100%">
+<img src="docs/assets/banner.png" alt="Amaterasu Index: your Google Drive, lit up at the edge" width="100%">
 
 Browse · Stream · Share: one Cloudflare Worker, no server to babysit.
 
