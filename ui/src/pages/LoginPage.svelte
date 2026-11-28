@@ -19,7 +19,12 @@
       password = '';
       const session = await refreshConfig();
       if (!session) throw new Error(appState.configError || 'Could not confirm your session. Try signing in again.');
-      if (mode === 'admin' ? !session.admin : !session.viewer) throw new Error('Your sign-in cookie was not accepted. Allow cookies for this site and sign in again using its HTTPS address.');
+      // The Worker accepted the password, so the browser did not keep or send the cookie; name the likely reason.
+      if (mode === 'admin' ? !session.admin : !session.viewer) throw new Error(
+        window.top !== window ? 'This page is shown inside another site (a preview pane or frame), which blocks sign-in cookies. Open the site in its own browser tab and sign in there.'
+        : location.protocol !== 'https:' ? `Sign-in needs HTTPS. Open https://${location.host} and sign in there.`
+        : !navigator.cookieEnabled ? 'Cookies are turned off in this browser. Allow cookies for this site and sign in again.'
+        : 'The password was right, but your browser did not keep the sign-in cookie. Allow cookies for this site (check privacy extensions and any proxy in front of the Worker) and sign in again.');
       invalidateDirectory();
       toast(mode === 'admin' ? 'Signed in as administrator.' : 'Signed in.');
       if (location.pathname === '/login') navigate('/'); else history.replaceState(null, '', returnTo());
