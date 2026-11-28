@@ -113,6 +113,8 @@ if (worker.split(CONFIG_MARKER + '{}').length !== 2) throw new Error('Config mar
 const version = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')).version;
 // A public generator should link to its source (AGPL). Set GENERATOR_SOURCE_URL in Vercel's environment variables.
 const sourceUrl = /^https:\/\//.test(process.env.GENERATOR_SOURCE_URL || '') ? process.env.GENERATOR_SOURCE_URL : '';
+// Link previews need an absolute og:image URL; Vite fills %VITE_SITE_URL% in index.html. Vercel sets the production host.
+process.env.VITE_SITE_URL = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'https://amaterasu-index-generator.vercel.app';
 
 // 3. Generator app. Static extras live in .cache/public so dev and build serve the same files.
 const publicDir = join(cache, 'public');

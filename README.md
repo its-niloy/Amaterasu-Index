@@ -1,13 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/blackflare-mark-dark.svg">
-  <img src="docs/assets/blackflare-mark-light.svg" alt="Amaterasu Index logo: the Blackflare mark" width="112">
-</picture>
+<img src="docs/assets/banner-hero.png" alt="Amaterasu Index: your Google Drive, lit up at the edge" width="100%">
 
-# Amaterasu Index
-
-**Your Google Drive, lit up at the edge.**<br>
 Browse · Stream · Share: one Cloudflare Worker, no server to babysit.
 
 <p align="center">
@@ -22,7 +16,9 @@ Browse · Stream · Share: one Cloudflare Worker, no server to babysit.
 </p>
 
 <p align="center">
-  <a href="https://amaterasu-index-generator.vercel.app"><img src="https://img.shields.io/badge/Open_Generator-Build_Your_Worker-F05A28?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Open Generator — Build Your Worker"></a>
+  <a href="https://amaterasu-index-generator.vercel.app"><img src="docs/assets/button-generator.png" alt="Open the Generator: build your worker.js, free, no install" width="380"></a>
+  <br>
+  <sub>👆 <b>Start here.</b> Build your <code>worker.js</code> in the browser, paste it into Cloudflare, done.</sub>
 </p>
 
 **[🪄 Generator](https://amaterasu-index-generator.vercel.app)** • **[🚀 Deploy](#deployment)** • **[🔧 Configuration](#configuration-reference)** • **[❓ FAQ](#faq--troubleshooting)**
@@ -206,6 +202,10 @@ Pick **one** way for the index to reach your files.
 #### Method A: The Generator ⭐ (Recommended)
 
 The generator is a one-page site that asks friendly questions and hands you a finished `worker.js`. It runs **entirely in your browser**: your keys go only to Google, its security policy blocks every other connection, and closing the tab forgets everything.
+
+<p align="center">
+  <a href="https://amaterasu-index-generator.vercel.app"><img src="docs/assets/button-generator.png" alt="Open the Generator" width="320"></a>
+</p>
 
 1. **[🪄 Open the Generator](https://amaterasu-index-generator.vercel.app)** (or host your own in two clicks, see below).
 2. Work through the six sections: **Connect Google Drive → Drives → Appearance → Access → Downloads & advanced → Generate & deploy**.
