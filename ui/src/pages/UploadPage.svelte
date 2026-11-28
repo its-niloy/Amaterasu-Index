@@ -2,7 +2,7 @@
   import { displayPath } from '../lib/format';
   import { appState, toast } from '../lib/stores.svelte';
   import { uploadQueue, uploads, enqueue } from '../lib/uploads.svelte';
-  import { api, message } from '../lib/api';
+  import { api, message, currentDrive } from '../lib/api';
   import { bytes, duration } from '../lib/format';
   import { START_CHUNK } from '../../../shared/types';
   import Dropzone from '../ui/Dropzone.svelte';
@@ -16,13 +16,14 @@
   const totals = $derived({ size: uploadQueue.jobs.reduce((sum, job) => sum + job.file.size, 0), sent: uploadQueue.jobs.reduce((sum, job) => sum + job.sent, 0), speed: uploadQueue.jobs.reduce((sum, job) => sum + (job.status === 'uploading' ? job.speed : 0), 0), done: uploadQueue.jobs.filter(job => job.status === 'done').length });
   async function add(files: File[]) {
     if (!allowed || preparing) return; preparing = true; error = '';
-    const folders = new Set<string>(); let accepted = 0;
+    // Browsing elsewhere while folders are prepared must not move the rest of the upload to another drive.
+    const folders = new Set<string>(), drive = currentDrive(); let accepted = 0;
     try {
       for (const file of files) {
         const relative = (file as File & { relativePath?: string }).relativePath || file.webkitRelativePath || file.name;
         const segments = relative.split('/').slice(0, -1); let path = destination;
-        for (const segment of segments) { const folderPath = path + encodeURIComponent(segment) + '/'; if (!folders.has(folderPath)) { await api.folder(path, segment, true); folders.add(folderPath); } path = folderPath; }
-        enqueue([{ file, path }]); accepted++;
+        for (const segment of segments) { const folderPath = path + encodeURIComponent(segment) + '/'; if (!folders.has(folderPath)) { await api.folder(path, segment, true, '', drive); folders.add(folderPath); } path = folderPath; }
+        enqueue([{ file, path, drive }]); accepted++;
       }
       if (accepted) toast(`${accepted} ${accepted === 1 ? 'file' : 'files'} added to the upload queue.`, 'info');
     } catch (e) { error = `${message(e)} ${accepted} files were queued. Retry the remaining files.`; } finally { preparing = false; }

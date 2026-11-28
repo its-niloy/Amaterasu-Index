@@ -49,7 +49,8 @@
   let paused = $state(true), idle = $state(false), ready = $state(false);
   let current = $state(0), duration = $state(0), buffered = $state(0);
   let volume = $state(1), muted = $state(false), rate = $state(1), loop = $state(false);
-  let autoNext = $state(store.get('autonext') !== 'false');
+  // Off unless the visitor turns it on: a finished video should not jump to another file uninvited.
+  let autoNext = $state(store.get('autonext') === 'true');
   let panel = $state<'settings' | 'audio' | 'subtitles' | null>(null);
   let failed = $state(''), stats = $state(''), showStats = $state(false);
   let resolution = $state('Unknown'), fullscreen = $state(false);

@@ -26,7 +26,22 @@ export function navigate(url: string) { history.pushState(null, '', url); syncLo
 export function redirect(url: string) { history.replaceState(null, '', url); syncLocation(); }
 export function toggleTheme() { appState.scheme = appState.scheme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.scheme = appState.scheme; try { localStorage.setItem('amaterasu-scheme', appState.scheme); } catch { /* Theme still works without storage. */ } }
 export function toast(text: string, tone: 'success' | 'info' = 'success') { const id = Date.now() + Math.random(); appState.toasts.push({ id, text, tone }); setTimeout(() => { appState.toasts = appState.toasts.filter(t => t.id !== id); }, 5000); }
-export async function refreshConfig() { try { appState.config = await api.config(); appState.configError = ''; document.title = appState.config.siteName; applyDisplay(); } catch (error) { appState.configError = error instanceof Error ? error.message : 'Could not connect to Drive.'; } }
+let configRequest = 0, latestConfig: Promise<PublicConfig | undefined> = Promise.resolve(undefined);
+export function refreshConfig(): Promise<PublicConfig | undefined> {
+  const request = ++configRequest;
+  return latestConfig = (async () => {
+    try {
+      const config = await api.config();
+      // A request started before sign-in or sign-out must not restore the previous session; it reports the newest one instead.
+      if (request !== configRequest) return latestConfig;
+      appState.config = config; appState.configError = ''; document.title = config.siteName; applyDisplay();
+      return config;
+    } catch (error) {
+      if (request !== configRequest) return latestConfig;
+      appState.configError = error instanceof Error ? error.message : 'Could not connect to Drive.';
+    }
+  })();
+}
 /** Applies the index's default theme and accent, unless this visitor picked a theme themselves. */
 function applyDisplay() {
   const display = appState.config?.display; if (!display) return;

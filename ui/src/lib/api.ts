@@ -29,8 +29,8 @@ export function parseLocation(pathname: string) {
 }
 
 export const api = {
-  config: () => request<PublicConfig>('/api/config'),
-  session: () => request<{ admin: boolean; adminEnabled: boolean; viewer: string | null }>('/api/auth/session'),
+  config: () => request<PublicConfig>('/api/config', { cache: 'no-store' }),
+  session: () => request<{ admin: boolean; adminEnabled: boolean; viewer: string | null }>('/api/auth/session', { cache: 'no-store' }),
   login: (username: string, password: string) => json<{ admin: boolean }>('/api/auth/login', { username, password }),
   viewerLogin: (username: string, password: string) => json<{ viewer: string }>('/api/auth/viewer', { username, password }),
   logout: () => json<{ admin: boolean }>('/api/auth/logout', {}),
@@ -41,7 +41,7 @@ export const api = {
   unlock: (path: string, password: string) => json<{ unlocked: boolean }>('/api/unlock?' + withDrive({}), { path, password }),
   search: (q: string, options: Record<string, string> = {}, signal?: AbortSignal) => request<DriveListResponse>('/api/search?' + withDrive({ q, ...options }), { signal }),
   quota: () => request<DriveAboutResponse>('/api/quota?' + withDrive({})),
-  folder: (path: string, name: string, reuse = false, folderId = '') => json<{ folder: DriveFile; existed: boolean }>('/api/manage/folder?' + withDrive({}), { path, name, reuse, folderId }),
+  folder: (path: string, name: string, reuse = false, folderId = '', drive = activeDrive) => json<{ folder: DriveFile; existed: boolean }>('/api/manage/folder?' + withDrive({}, drive), { path, name, reuse, folderId }),
   rename: (path: string, id: string, name: string, folderId = '') => json<{ item: DriveFile }>('/api/manage/rename?' + withDrive({}), { path, id, name, folderId }, 'PATCH'),
   async batch(action: 'move' | 'trash', path: string, ids: string[], to?: string, folderId = '') {
     const results: MutationResult[] = [];

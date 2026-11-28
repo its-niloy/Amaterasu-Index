@@ -2,7 +2,7 @@
   import BrandMark from '../ui/BrandMark.svelte';
   import Icon from '../ui/Icon.svelte';
   import { api, message } from '../lib/api';
-  import { appState, refreshConfig, navigate, toast, endSession } from '../lib/stores.svelte';
+  import { appState, refreshConfig, navigate, toast, endSession, invalidateDirectory } from '../lib/stores.svelte';
   let { gate = false }: { gate?: boolean } = $props();
   let username = $state(''), password = $state(''), error = $state(new URLSearchParams(location.search).get('error') || ''), busy = $state(false);
   const config = $derived(appState.config);
@@ -14,9 +14,14 @@
   async function submit() {
     busy = true; error = '';
     try {
-      if (mode === 'admin') { await api.login(username, password); toast('Signed in as administrator.'); }
-      else { await api.viewerLogin(username, password); toast('Signed in.'); }
-      password = ''; await refreshConfig();
+      if (mode === 'admin') await api.login(username, password);
+      else await api.viewerLogin(username, password);
+      password = '';
+      const session = await refreshConfig();
+      if (!session) throw new Error(appState.configError || 'Could not confirm your session. Try signing in again.');
+      if (mode === 'admin' ? !session.admin : !session.viewer) throw new Error('Your sign-in cookie was not accepted. Allow cookies for this site and sign in again using its HTTPS address.');
+      invalidateDirectory();
+      toast(mode === 'admin' ? 'Signed in as administrator.' : 'Signed in.');
       if (location.pathname === '/login') navigate('/'); else history.replaceState(null, '', returnTo());
     } catch (e) { error = message(e); } finally { busy = false; }
   }

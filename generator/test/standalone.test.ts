@@ -61,3 +61,21 @@ test('standalone worker without embedded credentials asks for configuration', { 
   assert.equal(response.status, 503);
   assert.equal((await worker.fetch(new Request('https://index.test/'), {}, ctx)).status, 200);
 });
+
+test('standalone admin sign-in survives the cookie round trip and enables uploads', { skip: !existsSync(built) && 'run npm run build first' }, async t => {
+  const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
+  const { ASSETS: _assets, ...config } = fake.env;
+  const worker = await load(config as Record<string, string>);
+  const get = (path: string, init?: RequestInit) => worker.fetch(new Request('https://index.test' + path, init), {}, ctx);
+  assert.equal((await (await get('/api/config')).json() as any).admin, false);
+  const login = await get('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'test-password' }) });
+  assert.equal(login.status, 200);
+  const Cookie = login.headers.get('Set-Cookie')!.split(';')[0];
+  assert.equal((await (await get('/api/auth/session', { headers: { Cookie } })).json() as any).admin, true);
+  const response = await get('/api/config', { headers: { Cookie } });
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  const signedIn = await response.json() as any;
+  assert.equal(signedIn.admin, true); assert.equal(signedIn.readOnly, false);
+  const upload = await get('/api/uploads/session', { method: 'POST', headers: { Cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'signed-in.txt', size: 4, type: 'text/plain', path: '/' }) });
+  assert.equal(upload.status, 200);
+});
