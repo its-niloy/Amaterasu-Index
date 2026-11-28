@@ -28,7 +28,6 @@ async function hmacKey(parts: (string | undefined)[]) {
 // Each key covers the credentials it grants, so changing any of them signs everyone out.
 const sessionKey = (env: Env) => hmacKey(['amaterasu-session', env.ADMIN_USERNAME || 'admin', env.ADMIN_PASSWORD, settings(env).adminEmails.join(',')]);
 const viewerKey = (env: Env) => { const s = settings(env); return hmacKey(['amaterasu-viewer', JSON.stringify(s.viewers), s.googleViewers.join(','), s.adminEmails.join(','), tokenKey(env)]); };
-const linkKey = (env: Env) => hmacKey(['amaterasu-link', tokenKey(env), JSON.stringify(settings(env).viewers), env.DRIVES, env.DRIVE_ID]);
 const sign = async (key: CryptoKey, text: string) => base64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(text))));
 async function check(key: CryptoKey, text: string, signature: string) { try { return await crypto.subtle.verify('HMAC', key, unbase64url(signature), encoder.encode(text)); } catch { return false; } }
 
@@ -65,6 +64,12 @@ export async function checkViewerPassword(env: Env, username: string, password: 
     if (valid.every(Boolean)) found = account.username;
   }
   return found;
+}
+
+/** Caps password guesses per IP (10 a minute, set in wrangler.jsonc). Call before checking any password. */
+export async function throttle(c: Context<AppEnv>) {
+  const limiter = c.env.LOGIN_LIMITER;
+  if (limiter && !(await limiter.limit({ key: c.req.header('CF-Connecting-IP') || 'unknown' })).success) throw new HTTPException(429, { message: 'Too many password attempts. Wait a minute and try again.' });
 }
 
 export const session = createMiddleware<AppEnv>(async (c, next) => {
@@ -109,6 +114,7 @@ export const viewerGate = createMiddleware<AppEnv>(async (c, next) => {
   if (kind === 'signed' && s.anonymousLinks) return next();
   if (kind === 'media' && !s.protectLinks) return next();
   // Download managers can still use HTTP Basic authentication on file links.
+  // shortcut: Basic auth is not throttled, since segmented downloaders send many requests a minute; add a separate, looser limiter if viewer passwords are weak.
   let user = '', password = '';
   try { const decoded = new TextDecoder().decode(Uint8Array.from(atob((c.req.header('Authorization') || '').replace(/^Basic /i, '')), x => x.charCodeAt(0))); const colon = decoded.indexOf(':'); if (colon >= 0) { user = decoded.slice(0, colon); password = decoded.slice(colon + 1); } } catch { /* Invalid credentials are rejected below. */ }
   if (user && await checkViewerPassword(c.env, user, password)) { c.set('viewer', user); return next(); }

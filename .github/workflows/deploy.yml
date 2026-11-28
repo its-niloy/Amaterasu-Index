@@ -20,6 +20,9 @@ jobs:
       - run: npx svelte-check --tsconfig ui/tsconfig.json
       - run: npx tsc --noEmit
       - run: npm test
+      # The generator's Worker tests skip without a build, so build it first.
+      - run: npm run build --prefix generator
+      - run: npm test --prefix generator
       - run: npm run build
       - run: npx wrangler deploy --dry-run --outdir dist/worker
       - name: Deploy Worker and assets

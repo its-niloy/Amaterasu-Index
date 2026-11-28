@@ -18,7 +18,7 @@ function drive(password?: string) {
       const words = [...q.matchAll(/name contains '([^']*)'/g)].map(m => m[1]);
       return Promise.resolve(Response.json({ files: fake.files.filter(f => f.name !== '.password' && words.every(w => f.name.includes(w))) }));
     }
-    if (url.pathname.endsWith('/files') && q.startsWith("name = '.password'")) return Promise.resolve(Response.json({ files: fake.files.filter(f => f.name === '.password' && f.parents?.some(p => q.includes(`'${p}' in parents`))) }));
+    if (url.pathname.endsWith('/files') && q.startsWith("name = '.password'")) return Promise.resolve(Response.json({ files: fake.files.filter(f => f.name === '.password' && (!q.includes(' in parents') || f.parents?.some(p => q.includes(`'${p}' in parents`)))) }));
     if (url.pathname.endsWith('/files/pw-file') && url.searchParams.get('alt') === 'media') return Promise.resolve(new Response(password + '\nignored second line'));
     return fake.fetcher(input, init);
   };
@@ -110,6 +110,25 @@ test('folder passwords cover listings, subfolder files and direct links; admins 
   const admin = { headers: { Cookie: `amaterasu_admin=${await signSession(env)}` } };
   assert.equal((await app.request('https://index.test/api/files?path=/Projects/', admin, env)).status, 200);
   assert.equal((await app.request('https://index.test/api/files?path=/Projects/', {}, { ...env, FOLDER_PASSWORDS: '' })).status, 200, 'off unless enabled');
+});
+
+test('search never shows files from a locked folder, unless that folder was opened', async t => {
+  const { fake, fetcher } = drive('s3cret'); t.mock.method(globalThis, 'fetch', fetcher);
+  const env = { ...fake.env, FOLDER_PASSWORDS: 'true', DOWNLOAD_ORIGIN: 'https://index.test' };
+  const names = async (url: string, init: RequestInit = {}) => ((await (await app.request('https://index.test' + url, init, env)).json()) as any).files.map((f: any) => f.name);
+  assert.deepEqual(await names('/api/search?scope=drive&q=notes'), [], 'whole-drive search, which would also carry a signed link');
+  assert.deepEqual(await names('/api/search?path=/&recursive=true&q=notes'), [], 'subfolder search from an open parent');
+  assert.deepEqual(((await (await app.request('https://index.test/0:search', post({ q: 'notes' }), env)).json()) as any).data.files, [], 'GDI search');
+  const cookie = cookieOf(await app.request('https://index.test/api/unlock', post({ path: '/Projects/', password: 's3cret' }), env), 'amaterasu_fp_folder-a=');
+  assert.deepEqual(await names('/api/search?path=/Projects/&q=notes', { headers: { Cookie: cookie } }), ['notes.md'], 'inside the unlocked folder');
+  const admin = { headers: { Cookie: `amaterasu_admin=${await signSession(env)}` } };
+  assert.deepEqual(await names('/api/search?scope=drive&q=notes', admin), ['notes.md']);
+  // Link lists and ID lookups must not reveal what a locked folder holds either.
+  assert.doesNotMatch(await (await app.request('https://index.test/api/links?path=/', {}, env)).text(), /file-a/);
+  assert.match(await (await app.request('https://index.test/api/links?path=/', admin, env)).text(), /file-a/);
+  assert.equal((await app.request('https://index.test/findpath?id=file-a', {}, env)).status, 401);
+  assert.equal((await app.request('https://index.test/0:id2path', post({ id: 'file-a' }), env)).status, 401);
+  assert.equal((await app.request('https://index.test/findpath?id=file-a', { headers: { Cookie: cookie } }, env)).status, 302);
 });
 
 test('direct link protection, region blocks, private gate and logout', async t => {

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { setCookie, deleteCookie, getCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import type { AppEnv } from '../types';
-import { COOKIE, VIEWER_COOKIE, safeEqual, signSession, signViewer, checkViewerPassword, sessionSeconds, base64url, unbase64url } from '../middleware/auth';
+import { COOKIE, VIEWER_COOKIE, safeEqual, signSession, signViewer, checkViewerPassword, sessionSeconds, throttle, base64url, unbase64url } from '../middleware/auth';
 import { readJson } from '../services/drive-client';
 import { settings, emailAllowed } from '../settings';
 const auth = new Hono<AppEnv>();
@@ -16,6 +16,7 @@ auth.get('/session', c => {
 });
 auth.post('/login', async c => {
   if (!c.env.ADMIN_PASSWORD) throw new HTTPException(503, { message: settings(c.env).adminEnabled ? 'Administrators sign in with Google on this index.' : 'Admin access is not configured. Set ADMIN_PASSWORD in Worker Secrets.' });
+  await throttle(c);
   const body = await readJson<{ username?: unknown; password?: unknown }>(c.req.raw);
   const valid = await Promise.all([safeEqual(typeof body.username === 'string' ? body.username : '', c.env.ADMIN_USERNAME || 'admin'), safeEqual(typeof body.password === 'string' ? body.password : '', c.env.ADMIN_PASSWORD)]);
   if (!valid.every(Boolean)) throw new HTTPException(401, { message: 'The username or password is incorrect.' });
@@ -24,6 +25,7 @@ auth.post('/login', async c => {
 });
 auth.post('/viewer', async c => {
   if (!settings(c.env).viewers.length) throw new HTTPException(503, { message: 'Password sign-in is not set up for this index.' });
+  await throttle(c);
   const body = await readJson<{ username?: unknown; password?: unknown }>(c.req.raw);
   const user = await checkViewerPassword(c.env, typeof body.username === 'string' ? body.username : '', typeof body.password === 'string' ? body.password : '');
   if (!user) throw new HTTPException(401, { message: 'The username or password is incorrect.' });

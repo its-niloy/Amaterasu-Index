@@ -344,7 +344,7 @@ Every setting is a Worker Variable (or Secret). The generator fills them in for 
 |---|---|---|---|
 | `DISABLE_VIDEO_DOWNLOAD` | `true` | off | No download buttons for video; playback still works. Admins can always download. |
 | `DISABLE_AUDIO_DOWNLOAD` | `true` | off | The same for audio. |
-| `DOWNLOAD_ORIGIN` | `https://` URL | n/a | A second Worker running the same code. Download buttons use it, with signed links valid for about a day. |
+| `DOWNLOAD_ORIGIN` | `https://` URL | n/a | A second Worker running the same code. Download buttons use it, with signed links valid for `LINK_EXPIRY_DAYS` (7 days by default). |
 | `DEBUG` | `true` | off | Writes error details to **Workers → your Worker → Logs**. Visitors never see them. |
 
 ### 6. Google Drive Index options
@@ -370,7 +370,7 @@ The same switches the original [Google Drive Index](https://gitlab.com/GoogleDri
 <a id="gdi-compatibility"></a>
 ### Google Drive Index compatibility
 
-Amaterasu Index answers at the same addresses as Google Drive Index, so old links, bookmarks and download-manager setups keep working.
+Amaterasu Index answers at the same addresses as Google Drive Index, so folder and file links, bookmarks and the original front end's API calls keep working. Signed links handed out by an old deployment do not (see **Moving from Google Drive Index** below).
 
 | Address | What you get |
 |---|---|
@@ -389,6 +389,15 @@ Google Docs, Sheets and Slides download as Office files by default; add `?fmt=pd
 
 > [!NOTE]
 > A few GDI behaviours are deliberately **safer** here: links are signed with keys derived from your own credentials (not a shared sample key), sessions never store your password, `.password` files can't be downloaded, search results never include files outside your drives, and GDI's open `/copy` endpoint isn't offered.
+
+#### Moving from Google Drive Index
+
+- ✅ **Keep working:** folder and file addresses (`/0:/Folder/`, `/0:/Folder/file.ext`, `?a=view`, `?inline=true`, `?fmt=`), `/findpath`, `/?driveid=` and `.password` folders.
+- ❌ **Stop working:** `/download.aspx` and `/fallback?id=` links made by the old deployment. GDI encrypts the file ID and expiry inside them with its own key, so no other index can read them. They expire within `file_link_expiry` (7 days by default) anyway; share folder or file addresses instead.
+- 🔁 **Google sign-in:** the callback moves from `/google_callback` to `/api/auth/google/callback`. Add the new address to your OAuth client before switching, or sign-in fails with a redirect mismatch.
+- 🆔 **File IDs:** API responses carry the real Drive file ID, where GDI encrypts it. Files still only open inside your configured drives.
+- 🚫 **Not supported:** sign-up, users stored in KV, D1 or PostgreSQL (`login_database`), one session per user (`single_session`), sign-out on IP change (`ip_changed_action`), the form-based `POST /login`, `/copy`, opening files outside your drives through `/fallback`, Bootswatch themes, player choice and logo/poster settings. Move users into `INDEX_USERS` or Google sign-in.
+- 🙈 **Hidden like in GDI:** Drive shortcuts, Google Forms and Google Sites never appear in listings or search.
 
 ---
 
@@ -415,7 +424,7 @@ Tick files in list or grid view and a toolbar appears: download them all, copy s
 
 ### 📤 Upload (admins)
 
-Sign in, open a folder, then **Upload files**. Uploads run two at a time, survive network hiccups, and can be paused or cancelled. Keep the tab open until they finish: closing or reloading it stops them.
+Sign in, open a folder, then **Upload files**. Uploads run two at a time, survive network hiccups, and can be paused or cancelled. Keep the tab open until they finish. If it closes or reloads, add the same files to the same folder within six days and they continue from where Drive left off.
 
 ---
 
@@ -426,7 +435,9 @@ Sign in, open a folder, then **Upload files**. Uploads run two at a time, surviv
 - 🧱 **Locked to your folders.** Requests for files outside the configured drives are refused, even if someone guesses an ID. Moves can't escape either.
 - 🍪 **Signed sessions.** Admin and visitor cookies are HMAC-SHA256 signed, `Secure`, `HttpOnly` and `SameSite=Lax`. Changing a password or removing an account signs that person out immediately.
 - 🛂 **Cross-site requests refused.** Every change must come from your own site.
-- 🔗 **Signed download links** (download domain only) work for one file and expire after about a day.
+- 🐢 **Password guessing is slowed.** Admin, visitor and folder-password sign-ins allow 10 tries a minute per IP (the `LOGIN_LIMITER` binding in `wrangler.jsonc`). HTTP Basic sign-in on file links isn't limited, because download managers send many requests at once.
+- 🔒 **Folder passwords cover search.** Search never shows files from a locked folder unless you're already inside it.
+- 🔗 **Signed `/download.aspx` links** work for one file and expire after `LINK_EXPIRY_DAYS` (7 days by default). Changing a folder password doesn't cancel links already handed out.
 - 🪄 **The generator keeps nothing.** It's a static page: keys stay in your tab, go only to Google, and disappear when you close it.
 - 🙈 **Debug output stays private.** Error details go to your Cloudflare logs, never to visitors.
 

@@ -1,9 +1,10 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { rawUrl, itemUrl } from '../lib/api';
-  import { navigate } from '../lib/stores.svelte';
+  import VideoPlayer from './VideoPlayer.svelte';
+  import { rawUrl, itemUrl, downloadUrl, canDownload } from '../lib/api';
+  import { navigate, appState } from '../lib/stores.svelte';
   import type { DriveFile } from '../../../shared/types';
-  /** Video and audio with Google Drive Index's extras: poster, keyboard shortcuts, sidecar subtitles and a folder playlist. */
+  /** Video uses the Amaterasu stream player; audio keeps Google Drive Index's folder playlist. */
   let { file, siblings = [], autoplay = false, onerror }: { file: DriveFile; siblings?: DriveFile[]; autoplay?: boolean; onerror: (message: string) => void } = $props();
   const video = $derived(file.mimeType.startsWith('video/'));
   let element = $state<HTMLMediaElement | null>(null);
@@ -28,13 +29,15 @@
   // Audio plays through the folder like Google Drive Index's playlist.
   const playlist = $derived(video ? [] : siblings.filter(f => f.mimeType.startsWith('audio/')));
   const position = $derived(playlist.findIndex(f => f.id === file.id));
-  function play(next: DriveFile | undefined) { if (!next) return; const url = new URL(itemUrl(next), location.origin); url.searchParams.set('autoplay', '1'); navigate(url.pathname + url.search); }
-  /** Video.js-style keys: Space/K play, F fullscreen, M mute, ←/→ seek 10 s, ↑/↓ volume. */
+  // Videos play on through the folder too, when autoplay next is on.
+  const videos = $derived(video ? siblings.filter(f => f.mimeType.startsWith('video/')) : []);
+  const nextVideo = $derived(videos[videos.findIndex(f => f.id === file.id) + 1] ?? null);
+  function play(next: DriveFile | undefined | null) { if (!next) return; const url = new URL(itemUrl(next), location.origin); url.searchParams.set('autoplay', '1'); navigate(url.pathname + url.search); }
+  /** Audio keys: Space/K play, M mute, ←/→ seek 10 s, ↑/↓ volume. */
   function keys(event: KeyboardEvent) {
     const media = element; if (!media || event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key.toLowerCase();
     if (key === ' ' || key === 'k') media.paused ? void media.play() : media.pause();
-    else if (key === 'f' && media instanceof HTMLVideoElement) document.fullscreenElement ? void document.exitFullscreen() : void media.requestFullscreen?.();
     else if (key === 'm') media.muted = !media.muted;
     else if (key === 'arrowright') media.currentTime = Math.min(media.duration || Infinity, media.currentTime + 10);
     else if (key === 'arrowleft') media.currentTime = Math.max(0, media.currentTime - 10);
@@ -45,12 +48,7 @@
   }
 </script>
 {#if video}
-  <!-- Captions come from subtitle files beside the video, when there are any. -->
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_media_has_caption -->
-  <video bind:this={element} controls preload="metadata" playsinline {autoplay} src={rawUrl(file.id)} poster={'/api/thumb/' + encodeURIComponent(file.id)} tabindex="0" aria-keyshortcuts="Space K F M ArrowLeft ArrowRight ArrowUp ArrowDown" onkeydown={keys} onerror={() => onerror('Your browser can’t play this video format (often MKV or HEVC). Download it, or use “Open in another app” to play it in VLC, MX Player or another player.')}>
-    {#each tracks as track, i (track.src)}<track kind="subtitles" src={track.src} label={track.label} srclang={track.lang || undefined} default={i === 0} />{/each}
-  </video>
-  {#if tracks.length}<p class="small muted media-note"><Icon name="code" size={14} />{tracks.length} subtitle {tracks.length === 1 ? 'file' : 'files'} found beside this video. Choose them from the player’s captions menu.</p>{/if}
+  <VideoPlayer {file} {tracks} {autoplay} download={canDownload(file, appState.config) ? downloadUrl(file) : null} next={nextVideo} onnext={() => play(nextVideo)} />
 {:else}
   <div class="audio-preview">
     <span class="tile tile-lg"><Icon name="music" size={40} /></span>

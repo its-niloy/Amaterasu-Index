@@ -16,11 +16,11 @@ Public visitors browse, search, preview and download files. Signed-in administra
 
 ## Product Purpose
 
-Amaterasu-Index replaces Rin-Index with a typed, modular file index while preserving its capabilities.
+Amaterasu Index is a typed, modular Google Drive file index running on Cloudflare Workers.
 
 ## Capabilities and Constraints
 
-Browsing, scoped search, recursive folder-size estimates, media previews, Workspace exports, quota, link lists, folder uploads and admin management. Drive credentials stay in Worker Secrets. Streaming resumable uploads grow from 16 to 95 MiB. Remain compatible with Workers Free and bound recursive work and batches. No Tailwind or external component library. Public browsing is the default; legacy private-index settings remain supported.
+Browsing, scoped search, recursive folder-size estimates, media previews, Workspace exports, quota, link lists, folder uploads and admin management. Drive credentials stay in Worker Secrets. Streaming resumable uploads grow from 16 to 95 MiB. Remain compatible with Workers Free and bound recursive work and batches. No Tailwind or external component library. Public browsing is the default; existing private-index settings remain supported.
 
 ## Brand Commitments
 

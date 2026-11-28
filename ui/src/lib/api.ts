@@ -19,7 +19,6 @@ export const currentDrive = () => activeDrive;
 // Folders opened by ID (same-named twins), so uploads and changes land in exactly that folder.
 const folderHints = new Map<string, string>();
 export const rememberFolder = (path: string, id: string) => { folderHints.set(activeDrive + ':' + path, id); };
-const hintFor = (path: string) => folderHints.get(activeDrive + ':' + path) || '';
 const withDrive = (params: Record<string, string>, drive = activeDrive) => new URLSearchParams({ drive: String(drive), ...params });
 /** Parses `/N:/path` and `/N:search`. */
 export function parseLocation(pathname: string) {
@@ -58,7 +57,7 @@ export const api = {
     }
     return results;
   },
-  uploadSession: (file: File, path: string, signal: AbortSignal, folderId = hintFor(path)) => json<UploadSession>('/api/uploads/session?' + withDrive({}), { name: file.name, size: file.size, type: file.type, path, folderId }, 'POST', signal)
+  uploadSession: (file: File, path: string, signal: AbortSignal, drive = activeDrive) => json<UploadSession>('/api/uploads/session?' + withDrive({}, drive), { name: file.name, size: file.size, type: file.type, path, folderId: folderHints.get(drive + ':' + path) || '' }, 'POST', signal)
 };
 
 export const rawUrl = (id: string, download = false) => `/api/raw/${encodeURIComponent(id)}${download ? '?download=1' : ''}`;

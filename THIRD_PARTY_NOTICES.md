@@ -10,12 +10,6 @@ The shared Select component and floating-menu helper are adapted from Amaterasu'
 
 License: GNU Affero General Public License v3.0. The unmodified license is included in `LICENSE` and `ui/public/licenses/amaterasu.txt`. Existing upstream comments are retained. This repository supplies the corresponding rewritten application source; deployers should provide it to network users as required by that license.
 
-## Rin-Index / GOIndex
-
-This rewrite replaces the supplied Rin-Index implementation. The original source and its attribution comments remain in `legacy/rin-index/`. The original Worker credits Parveen Bhadoo's Drive Index and GOIndex. The active runtime uses newly written typed routes and preserves the original behavioral constraints.
-
-Upstream reference: https://github.com/Chowdhury-Siam/Rin-Index
-
 ## Bundled packages
 
 Mona Sans Variable is supplied through `@fontsource-variable/mona-sans`. Its SIL Open Font License and the package licenses for Hono, Svelte, Lucide and markdown-it are bundled under `ui/public/licenses/` and shipped with the static assets. Lockfile-pinned versions are listed in `package-lock.json`.

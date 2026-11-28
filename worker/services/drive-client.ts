@@ -7,6 +7,8 @@ import { settings } from '../settings';
 export const API = 'https://www.googleapis.com/drive/v3';
 export const FILE_FIELDS = 'id,name,mimeType,parents,size,modifiedTime,createdTime,md5Checksum,trashed,driveId,capabilities(canDownload,canRename,canTrash,canMoveItemWithinDrive)';
 export const FOLDER_SIZE_PAGE_BUDGET = 40;
+/** What every listing and search leaves out. Shortcuts, Forms and Sites can't be downloaded, so Google Drive Index hides them too. */
+export const VISIBLE = "trashed = false and name != '.password' and mimeType != 'application/vnd.google-apps.shortcut' and mimeType != 'application/vnd.google-apps.form' and mimeType != 'application/vnd.google-apps.site'";
 export const quote = (value: string) => value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
 export function validId(value: unknown): string {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new HTTPException(400, { message: 'Provide a valid Drive ID.' });
@@ -92,7 +94,7 @@ export class DriveClient {
     const parents = folderIds.map(id => `'${quote(validId(id))}' in parents`).join(' or ');
     return this.json('/files', {
       includeItemsFromAllDrives: 'true', ...(root.driveId ? { corpora: 'drive', driveId: root.driveId } : { corpora: 'user' }),
-      q: `(${parents}) and trashed = false and name != '.password'${query ? ' and ' + query : ''}`,
+      q: `(${parents}) and ${VISIBLE}${query ? ' and ' + query : ''}`,
       fields: `nextPageToken,files(${FILE_FIELDS})`, pageSize: String(pageSize), orderBy, ...(pageToken ? { pageToken } : {})
     });
   }

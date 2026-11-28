@@ -2,18 +2,20 @@ import { START_CHUNK, MAX_CHUNK, CHUNK_UNIT, type UploadSession, type UploadProg
 import { api, ApiError, message, request } from './api';
 export type UploadStatus = 'queued' | 'uploading' | 'paused' | 'done' | 'cancelled' | 'error';
 export interface UploadJob {
-  id: string; file: File; path: string; status: UploadStatus; committed: number; sent: number;
+  /** The drive the upload targets, fixed when it is queued so browsing elsewhere cannot redirect it. */
+  id: string; file: File; path: string; drive: number; status: UploadStatus; committed: number; sent: number;
   chunkSize: number; speed: number; error: string; session?: UploadSession;
 }
+const SPEED_WINDOW = 5000;
 export function nextChunk(size: number, max = MAX_CHUNK) { return Math.floor(Math.min(size * 2, max, MAX_CHUNK) / CHUNK_UNIT) * CHUNK_UNIT; }
 export interface Transport {
-  start(file: File, path: string, signal: AbortSignal): Promise<UploadSession>;
+  start(job: UploadJob, signal: AbortSignal): Promise<UploadSession>;
   chunk(job: UploadJob, blob: Blob, signal: AbortSignal, progress: (bytes: number) => void): Promise<UploadProgress>;
   status(token: string, signal?: AbortSignal): Promise<UploadProgress>;
   cancel(token: string): Promise<unknown>;
 }
 const browserTransport: Transport = {
-  start: api.uploadSession,
+  start: (job, signal) => api.uploadSession(job.file, job.path, signal, job.drive),
   chunk(job, blob, signal, progress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -35,8 +37,8 @@ const browserTransport: Transport = {
 export class UploadEngine {
   private active = new Map<string, AbortController>();
   constructor(private jobs: () => UploadJob[], private update: (job: UploadJob) => void, private transport = browserTransport, private sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms)), private complete = () => {}) {}
-  enqueue(files: { file: File; path: string }[]) {
-    const jobs = files.map(({ file, path }) => ({ id: crypto.randomUUID(), file, path, status: 'queued' as const, committed: 0, sent: 0, chunkSize: START_CHUNK, speed: 0, error: '' }));
+  enqueue(files: { file: File; path: string; drive?: number }[]): UploadJob[] {
+    const jobs = files.map(({ file, path, drive = 0 }) => ({ id: crypto.randomUUID(), file, path, drive, status: 'queued' as const, committed: 0, sent: 0, chunkSize: START_CHUNK, speed: 0, error: '' }));
     return jobs;
   }
   pump() { for (const job of this.jobs()) { if (this.active.size >= 2) break; if (job.status === 'queued' && !this.active.has(job.id)) void this.run(job); } }
@@ -46,12 +48,29 @@ export class UploadEngine {
     job.status = 'cancelled'; job.speed = 0; job.sent = job.committed; this.active.get(job.id)?.abort('cancelled'); this.update(job);
     if (job.session) try { await this.transport.cancel(job.session.token); job.error = ''; } catch (error) { job.error = message(error); } this.update(job);
   }
-  private publish(job: UploadJob) { this.update(job); }
+  // Speed is bytes sent over the last few seconds, across chunk boundaries. A per-chunk average swung from
+  // a burst at each chunk's start to near zero while Drive confirmed the chunk.
+  private samples = new Map<string, { at: number; sent: number }[]>();
+  private rate(job: UploadJob) {
+    const now = Date.now(), list = this.samples.get(job.id) ?? [];
+    // A retry rewinds `sent` to the committed offset; earlier samples no longer apply.
+    if (list.length && job.sent < list.at(-1)!.sent) list.length = 0;
+    list.push({ at: now, sent: job.sent });
+    while (list.length > 2 && now - list[1].at >= SPEED_WINDOW) list.shift();
+    this.samples.set(job.id, list);
+    const first = list[0];
+    return now - first.at >= 500 ? (job.sent - first.sent) / ((now - first.at) / 1000) : job.speed;
+  }
+  private publish(job: UploadJob) { if (job.status === 'uploading') job.speed = this.rate(job); this.update(job); }
   private async run(job: UploadJob) {
     const controller = new AbortController(); this.active.set(job.id, controller); job.status = 'uploading'; this.publish(job);
+    // Keeps the speed falling honestly while no bytes move (waiting for Drive), instead of freezing.
+    const tick = setInterval(() => { if (job.status === 'uploading' && !controller.signal.aborted) this.publish(job); }, 1000);
     try {
-      if (!job.session) { job.session = await this.transport.start(job.file, job.path, controller.signal); if (!controller.signal.aborted) this.publish(job); }
-      else { const status = await this.transport.status(job.session.token, controller.signal); if (!controller.signal.aborted) this.accept(job, status); }
+      // A session that expired, or no longer opens after a reload or credential change, starts over.
+      const status = job.session ? await this.transport.status(job.session.token, controller.signal).catch(error => { if (error instanceof ApiError && error.status === 410) return null; throw error; }) : null;
+      if (status && !controller.signal.aborted) this.accept(job, status);
+      if (!job.session || (!status && !controller.signal.aborted)) { job.committed = job.sent = 0; job.session = await this.transport.start(job, controller.signal); if (!controller.signal.aborted) this.publish(job); }
       if (controller.signal.aborted) {
         const current = this.jobs().find(item => item.id === job.id);
         if (current) { current.session = job.session; this.update(current); }
@@ -61,14 +80,13 @@ export class UploadEngine {
       job.chunkSize = Math.min(job.chunkSize, job.session.maxChunk);
       let failures = 0;
       while (job.status === 'uploading') {
-        const start = job.committed, began = performance.now();
+        const start = job.committed;
         const blob = job.file.slice(start, Math.min(start + job.chunkSize, job.file.size));
         try {
-          const result = await this.transport.chunk(job, blob, controller.signal, sent => { job.sent = Math.min(job.file.size, start + sent); job.speed = sent / Math.max(0.001, (performance.now() - began) / 1000); this.publish(job); });
+          const result = await this.transport.chunk(job, blob, controller.signal, sent => { job.sent = Math.min(job.file.size, start + sent); this.publish(job); });
           if (controller.signal.aborted) return;
           this.accept(job, result);
           if (!result.done && result.committed <= start) throw new Error('Drive did not commit this chunk.');
-          job.speed = result.done ? 0 : (job.committed - start) / Math.max(0.001, (performance.now() - began) / 1000);
           if (!result.done && job.committed === start + blob.size) job.chunkSize = nextChunk(job.chunkSize, job.session.maxChunk);
           failures = 0; this.publish(job);
         } catch (error) {
@@ -87,7 +105,7 @@ export class UploadEngine {
       }
     } catch (error) {
       if (!controller.signal.aborted) { job.status = error instanceof ApiError && [400, 409, 410].includes(error.status) ? 'error' : 'paused'; job.error = message(error); job.speed = 0; this.publish(job); }
-    } finally { this.active.delete(job.id); this.pump(); }
+    } finally { clearInterval(tick); this.samples.delete(job.id); this.active.delete(job.id); this.pump(); }
   }
   private accept(job: UploadJob, result: UploadProgress) {
     if (!Number.isSafeInteger(result.committed) || result.committed < 0 || result.committed > job.file.size || (!result.done && result.committed % CHUNK_UNIT !== 0)) throw new Error('Drive returned an invalid committed offset.');

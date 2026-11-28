@@ -1,92 +1,122 @@
-// Only supplied values are enabled. Optional examples must not change runtime defaults.
-const groups: { title: string; fields: [string, string, string][] }[] = [
+// The settings block at the top of a generated worker.js, in Google Drive Index's authConfig style:
+// every setting present, real true/false, numbers and lists, and a short note at the end of each line.
+// Every default here behaves exactly like leaving the setting out (toEnv turns "" and [] into "not set").
+
+type Value = string | number | boolean | unknown[] | Record<string, unknown>;
+const groups: { title: string; fields: [string, Value, string][] }[] = [
   { title: 'Google Drive connection', fields: [
-    ['GOOGLE_CLIENT_ID', 'Your Google OAuth client ID.', ''],
-    ['GOOGLE_CLIENT_SECRET', 'Your Google OAuth client secret. Keep this private.', ''],
-    ['GOOGLE_REFRESH_TOKEN', 'Your refresh token. Keep this private.', ''],
-    ['GOOGLE_SERVICE_ACCOUNT', 'Service account JSON key, used instead of the three OAuth values above.', ''],
-    ['DRIVE_SCOPE', 'Use "readonly" for browsing, or "drive" to allow admin uploads and changes.', 'readonly']
+    ['GOOGLE_CLIENT_ID', '', 'OAuth client ID'],
+    ['GOOGLE_CLIENT_SECRET', '', 'OAuth client secret. Keep private'],
+    ['GOOGLE_REFRESH_TOKEN', '', 'Refresh token. Keep private'],
+    ['GOOGLE_SERVICE_ACCOUNT', '', 'Service account key { ... }, used instead of the three values above'],
+    ['DRIVE_SCOPE', 'readonly', '"readonly" to browse, "drive" to allow uploads and changes']
   ] },
   { title: 'Drives and folders', fields: [
-    ['DRIVE_ID', 'Folder or shared drive ID. "root" means My Drive. DRIVES takes priority when set.', 'root'],
-    ['DRIVES', 'Several drives: edit the id and name of each entry.', '[{"id":"root","name":"My Drive"}]'],
-    ['ROOT_LABEL', 'Name shown for your drive, or the overview when using several drives.', 'My Drive'],
-    ['SEARCH_ALL_DRIVES', 'Search subfolders too: "true" or "false".', 'false']
+    ['DRIVE_ID', '', 'One folder or shared drive ID; "root" or "" means My Drive. Ignored when DRIVES has entries'],
+    ['DRIVES', [], 'Several drives: { id: "...", name: "..." } per drive, up to 25'],
+    ['ROOT_LABEL', '', 'Name of your drive, or of the overview when there are several'],
+    ['SEARCH_ALL_DRIVES', false, 'Offer an "Every drive" search']
   ] },
   { title: 'Appearance', fields: [
-    ['SITE_NAME', 'Your site name.', 'Amaterasu Index'],
-    ['DEFAULT_THEME', 'Starting theme: "dark", "light", or "system".', 'dark'],
-    ['SHOW_FILE_SIZE', 'Show file and folder sizes: "true" or "false".', 'true'],
-    ['SHOW_MODIFIED', 'Show last modified dates: "true" or "false".', 'true'],
-    ['SHOW_QUOTA', 'Show storage usage to visitors: "true" or "false".', 'true'],
-    ['RENDER_README', 'Show a folder\'s README.md below its files: "true" or "false".', 'true'],
-    ['RENDER_HEAD_MD', 'Show a folder\'s HEAD.md above its files: "true" or "false".', 'true'],
-    ['HIDE_FOOTER', 'Hide the entire footer: "true" or "false".', 'false'],
-    ['FOOTER_TEXT', 'Your name or company in the footer.', ''],
-    ['FOOTER_LINK', 'Web address linked from the footer name.', ''],
-    ['CONTACT_LINK', 'Contact web address or email.', ''],
-    ['SHOW_CREDIT', 'Show the Powered by credit: "true" or "false".', 'true']
+    ['SITE_NAME', 'Amaterasu Index', 'Website name'],
+    ['DEFAULT_THEME', 'dark', 'dark | light | system'],
+    ['THEME_ACCENT', 'neutral', 'neutral | blue | violet | rose | amber | green | teal'],
+    ['SHOW_FILE_SIZE', true, 'File and folder sizes'],
+    ['SHOW_MODIFIED', true, 'Last modified dates'],
+    ['SHOW_QUOTA', true, 'Storage usage for visitors'],
+    ['RENDER_README', true, "Show a folder's README.md below its files"],
+    ['RENDER_HEAD_MD', true, "Show a folder's HEAD.md above its files"],
+    ['HIDE_FOOTER', false, 'Hide the whole footer'],
+    ['FOOTER_TEXT', '', 'Your name or company in the footer'],
+    ['FOOTER_LINK', '', 'Web address for the footer name'],
+    ['CONTACT_LINK', '', 'Contact web address or email'],
+    ['SHOW_CREDIT', true, 'Powered by credit']
   ] },
   { title: 'Administrator', fields: [
-    ['ADMIN_USERNAME', 'Username for administrator password sign-in.', 'admin'],
-    ['ADMIN_PASSWORD', 'Administrator password. Keep this private. Leave blank to disable password sign-in.', '']
+    ['ADMIN_USERNAME', 'admin', 'Admin sign-in name'],
+    ['ADMIN_PASSWORD', '', 'Admin password, 12+ characters. Keep private. "" turns password sign-in off']
   ] },
   { title: 'Visitor access and Google sign-in', fields: [
-    ['INDEX_PUBLIC', 'Use "false" to require visitor sign-in, or "true" for a public index.', 'true'],
-    ['INDEX_USERS', 'Visitor usernames and passwords. Keep these private.', '[{"username":"viewer","password":"change-me"}]'],
-    ['PROTECT_FILE_LINK', 'Require visitor sign-in for file links too: "true" or "false".', 'false'],
-    ['SESSION_DAYS', 'Sign-in duration in days. "0" means 8 hours; maximum is "90".', '0'],
-    ['GOOGLE_LOGIN', 'Enable Google visitor/admin sign-in: "true" or "false". Also set allowed accounts below.', 'false'],
-    ['GOOGLE_LOGIN_USERS', 'Allowed visitor emails or @domains, separated by commas.', ''],
-    ['ADMIN_EMAILS', 'Administrator Google emails, separated by commas.', ''],
-    ['LOGIN_CLIENT_ID', 'Separate sign-in client ID, needed when connecting Drive with a service account.', ''],
-    ['LOGIN_CLIENT_SECRET', 'Separate sign-in client secret. Keep this private.', '']
+    ['INDEX_PUBLIC', true, 'false = visitors must sign in'],
+    ['INDEX_USERS', [], 'Visitor accounts: { username: "...", password: "..." } each. Keep private'],
+    ['PROTECT_FILE_LINK', false, 'File links need a sign-in too'],
+    ['SESSION_DAYS', 0, 'Days to stay signed in; 0 = 8 hours, up to 90'],
+    ['GOOGLE_LOGIN', false, 'Google sign-in for the accounts below'],
+    ['GOOGLE_LOGIN_USERS', '', 'Visitor emails or @domains, comma separated'],
+    ['ADMIN_EMAILS', '', 'Administrator Google emails, comma separated'],
+    ['LOGIN_CLIENT_ID', '', 'Sign-in client ID, needed with a service account'],
+    ['LOGIN_CLIENT_SECRET', '', 'Sign-in client secret. Keep private']
   ] },
   { title: 'Downloads and troubleshooting', fields: [
-    ['DISABLE_VIDEO_DOWNLOAD', 'Hide video download buttons: "true" or "false". Playback still works.', 'false'],
-    ['DISABLE_AUDIO_DOWNLOAD', 'Hide audio download buttons: "true" or "false". Playback still works.', 'false'],
-    ['DOWNLOAD_ORIGIN', 'Optional second Worker address for downloads, starting with https://.', ''],
-    ['DEBUG', 'Write error details to Cloudflare logs: "true" or "false".', 'false']
+    ['DISABLE_VIDEO_DOWNLOAD', false, 'Hide video downloads; playback still works'],
+    ['DISABLE_AUDIO_DOWNLOAD', false, 'Hide audio downloads; playback still works'],
+    ['DOWNLOAD_ORIGIN', '', 'Second Worker for downloads, https://...'],
+    ['DEBUG', false, 'Write error details to Cloudflare logs']
   ] },
   { title: 'Google Drive Index options', fields: [
-    ['FOLDER_PASSWORDS', 'A .password file in a folder protects it and everything inside: "true" or "false".', 'false'],
-    ['FILES_PAGE_SIZE', 'Items per page in a folder, 10 to 1000. More load as you scroll.', '100'],
-    ['SEARCH_PAGE_SIZE', 'Search results per page, 10 to 1000.', '100'],
-    ['LINK_EXPIRY_DAYS', 'Days a /download.aspx link keeps working, 1 to 365.', '7'],
-    ['LINK_IP_LOCK', 'Download links only work from the IP address they were made for: "true" or "false".', 'false'],
-    ['DISABLE_ANONYMOUS_DOWNLOAD', 'On a private index, download links also need a sign-in: "true" or "false".', 'false'],
-    ['CORS_DOWNLOADS', 'Let other websites fetch files: "true" or "false".', 'false'],
-    ['DIRECT_LINK_PROTECTION', 'File links only work when opened from this site: "true" or "false".', 'false'],
-    ['BLOCKED_REGIONS', 'Two-letter country codes to refuse, separated by commas.', ''],
-    ['BLOCKED_ASNS', 'Network (ASN) numbers to refuse, separated by commas.', '']
+    ['FOLDER_PASSWORDS', false, 'A .password file locks its folder and everything inside'],
+    ['FILES_PAGE_SIZE', 100, 'Items per folder page, 10 to 1000'],
+    ['SEARCH_PAGE_SIZE', 100, 'Search results per page, 10 to 1000'],
+    ['LINK_EXPIRY_DAYS', 7, 'Days a /download.aspx link works, 1 to 365'],
+    ['LINK_IP_LOCK', false, 'Download links only work from the IP they were made for'],
+    ['DISABLE_ANONYMOUS_DOWNLOAD', false, 'On a private index, download links need a sign-in too'],
+    ['CORS_DOWNLOADS', false, 'Let other websites fetch files'],
+    ['DIRECT_LINK_PROTECTION', false, 'File links only work when opened from this site'],
+    ['BLOCKED_REGIONS', '', 'Country codes to refuse, comma separated, e.g. "CN,RU"'],
+    ['BLOCKED_ASNS', '', 'Network (ASN) numbers to refuse, comma separated']
   ] }
 ];
+const JSON_KEYS = new Set(['DRIVES', 'INDEX_USERS', 'GOOGLE_SERVICE_ACCOUNT']);
 
-function valueSource(key: string, value: string) {
-  if (['DRIVES', 'INDEX_USERS', 'GOOGLE_SERVICE_ACCOUNT'].includes(key) && value) {
-    // Keep JSON settings editable as normal objects while the Worker still receives strings.
-    try { return 'JSON.stringify(' + JSON.stringify(JSON.parse(value), null, 2).replace(/\n/g, '\n  ') + ')'; }
-    catch { /* Preserve a supplied string verbatim if it is not JSON. */ }
+/** The Worker reads text settings: true/false and numbers become text, lists and objects become JSON, "" and [] mean not set. */
+export function toEnv(config: Record<string, unknown>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(config)) {
+    if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) continue;
+    env[key] = typeof value === 'string' ? value : typeof value === 'object' ? JSON.stringify(value) : String(value);
+  }
+  return env;
+}
+
+/** A supplied text setting, in the form its default has. */
+function typed(key: string, text: string, fallback: Value): Value {
+  if (JSON_KEYS.has(key)) { try { return JSON.parse(text); } catch { return text; } }
+  if (typeof fallback === 'boolean' && (text === 'true' || text === 'false')) return text === 'true';
+  if (typeof fallback === 'number' && /^\d+$/.test(text)) return Number(text);
+  return text;
+}
+
+const name = (key: string) => /^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key);
+/** JavaScript for a value: short objects on one line, longer ones one entry per line. */
+function literal(value: unknown, indent: string): string {
+  if (Array.isArray(value)) return value.length ? '[\n' + value.map(item => indent + '  ' + literal(item, indent + '  ') + ',').join('\n') + '\n' + indent + ']' : '[]';
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value);
+    const inline = entries.map(([k, v]) => name(k) + ': ' + JSON.stringify(v)).join(', ');
+    if (entries.every(([, v]) => typeof v !== 'object' || v === null) && inline.length <= 80) return '{ ' + inline + ' }';
+    return '{\n' + entries.map(([k, v]) => indent + '  ' + name(k) + ': ' + literal(v, indent + '  ') + ',').join('\n') + '\n' + indent + '}';
   }
   return JSON.stringify(value);
 }
 
-/** A readable JavaScript object with the exact same values as the generator settings. */
+/** The settings object, with the same meaning for the Worker as `config`. */
 export function configSource(config: Record<string, string>): string {
-  const lines = ['{'];
-  const remaining = new Set(Object.keys(config));
+  // Public unless the supplied settings already make the index private (worker/settings.ts `privateIndex`; the tests compare both).
+  const viewers = config.INDEX_PASSWORD || (typed('INDEX_USERS', config.INDEX_USERS || '[]', []) as unknown[]).length || (config.GOOGLE_LOGIN === 'true' && config.GOOGLE_LOGIN_USERS);
+  const defaults: Record<string, Value> = { INDEX_PUBLIC: config.INDEX_PUBLIC !== 'false' && (config.INDEX_PUBLIC === 'true' || !viewers) };
+  const lines = ['{'], remaining = new Set(Object.keys(config));
   for (const group of groups) {
-    lines.push('', '  // ' + group.title, '  // ' + '-'.repeat(group.title.length));
-    for (const [key, help, example] of group.fields) {
-      const enabled = Object.hasOwn(config, key);
-      const entry = key + ': ' + valueSource(key, enabled ? config[key] : example) + ',';
-      lines.push('  // ' + help, ...entry.split('\n').map(line => '  ' + (enabled ? '' : '// ') + line));
+    lines.push('', `  // ── ${group.title} ${'─'.repeat(Math.max(3, 60 - group.title.length))}`);
+    for (const [key, fallback, note] of group.fields) {
+      const value = Object.hasOwn(config, key) ? typed(key, config[key], fallback) : defaults[key] ?? fallback;
+      const [first, ...rest] = `${name(key)}: ${literal(value, '  ')},`.split('\n');
+      lines.push(('  ' + first).padEnd(42) + ' // ' + note, ...rest);
       remaining.delete(key);
     }
   }
   if (remaining.size) {
-    lines.push('', '  // Additional settings');
-    for (const key of remaining) lines.push('  ' + JSON.stringify(key) + ': ' + JSON.stringify(config[key]) + ',');
+    lines.push('', '  // ── Additional settings ' + '─'.repeat(41));
+    for (const key of remaining) lines.push(`  ${name(key)}: ${JSON.stringify(config[key])},`);
   }
   lines.push('}');
   return lines.join('\n');

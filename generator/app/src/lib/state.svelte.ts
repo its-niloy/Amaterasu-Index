@@ -14,7 +14,7 @@ export const form = $state({
   clientId: '', clientSecret: '', refreshToken: '', serviceJson: '', access: 'readonly' as Access,
   account: '', granted: '' as Access | '', verifiedFor: '',
   drives: [newDrive('My Drive', 'root')] as DriveRow[], topLabel: 'All drives', searchAll: false,
-  siteName: 'Amaterasu Index', theme: 'dark' as 'dark' | 'light' | 'system', accent: 'neutral',
+  siteName: 'Amaterasu Index', theme: 'dark' as 'dark' | 'light' | 'system',
   showSizes: true, showModified: true, showQuota: true, renderReadme: true, renderHead: true,
   footerText: '', footerLink: '', contactLink: '', credit: true, hideFooter: false,
   adminUser: 'admin', adminPass: '',
@@ -90,9 +90,12 @@ export function blocker(step: StepId): string {
     return '';
   }
   if (step === 'access') {
+    // A pasted Worker has no sign-in rate limit, so short passwords can be guessed.
+    if (form.adminPass && form.adminPass.length < 12) return 'Use at least 12 characters for the admin password, or choose Generate.';
     if (form.private) {
       const accounts = form.users.filter(u => u.username.trim() || u.password);
       if (accounts.some(u => !u.username.trim() || !u.password)) return 'Every visitor account needs a username and a password.';
+      if (accounts.some(u => u.password.length < 12)) return 'Use at least 12 characters for each visitor password.';
       if (new Set(accounts.map(u => u.username.trim())).size !== accounts.length) return 'Two visitor accounts share a username.';
       if (!accounts.length && !(form.googleLogin && emailList(form.googleUsers).length)) return 'Add a visitor account or allow Google sign-in, so someone can open the private index.';
     }

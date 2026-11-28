@@ -1,4 +1,19 @@
 <script lang="ts" module>
+  import Volume2 from '@lucide/svelte/icons/volume-2';
+  import Volume1 from '@lucide/svelte/icons/volume-1';
+  import VolumeX from '@lucide/svelte/icons/volume-x';
+  import Maximize from '@lucide/svelte/icons/maximize';
+  import Minimize from '@lucide/svelte/icons/minimize';
+  import Captions from '@lucide/svelte/icons/captions';
+  import Settings from '@lucide/svelte/icons/settings';
+  import Languages from '@lucide/svelte/icons/languages';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import RotateCw from '@lucide/svelte/icons/rotate-cw';
+  import Theater from '@lucide/svelte/icons/rectangle-horizontal';
+  import Help from '@lucide/svelte/icons/circle-question-mark';
+  import Pip from '@lucide/svelte/icons/picture-in-picture-2';
+  import Repeat from '@lucide/svelte/icons/repeat';
+  import Gauge from '@lucide/svelte/icons/gauge';
   import Minus from '@lucide/svelte/icons/minus';
   import Link from '@lucide/svelte/icons/link';
   import More from '@lucide/svelte/icons/ellipsis';
@@ -41,7 +56,7 @@
   import SkipBack from '@lucide/svelte/icons/skip-back';
   import SkipForward from '@lucide/svelte/icons/skip-forward';
   import ListMusic from '@lucide/svelte/icons/list-music';
-  export const icons = { minus: Minus, link: Link, more: More, folder: Folder, file: File, search: Search, upload: Upload, download: Download, shield: Shield, sun: Sun, moon: Moon, chevron: ChevronRight, 'chevron-down': ChevronDown, back: ArrowLeft, plus: Plus, x: X, check: Check, copy: Copy, trash: Trash, pencil: Pencil, move: Move, grid: Grid, list: List, image: Image, film: Film, music: Music, code: Code, eye: Eye, alert: Alert, drive: Drive, command: Command, pause: Pause, play: Play, refresh: Refresh, logout: Logout, archive: Archive, 'file-text': FileText, spreadsheet: Spreadsheet, slides: Slides, 'skip-back': SkipBack, 'skip-forward': SkipForward, playlist: ListMusic };
+  export const icons = { minus: Minus, link: Link, more: More, folder: Folder, file: File, search: Search, upload: Upload, download: Download, shield: Shield, sun: Sun, moon: Moon, chevron: ChevronRight, 'chevron-down': ChevronDown, back: ArrowLeft, plus: Plus, x: X, check: Check, copy: Copy, trash: Trash, pencil: Pencil, move: Move, grid: Grid, list: List, image: Image, film: Film, music: Music, code: Code, eye: Eye, alert: Alert, drive: Drive, command: Command, pause: Pause, play: Play, refresh: Refresh, logout: Logout, archive: Archive, 'file-text': FileText, spreadsheet: Spreadsheet, slides: Slides, 'skip-back': SkipBack, 'skip-forward': SkipForward, playlist: ListMusic, 'volume': Volume2, 'volume-low': Volume1, 'muted': VolumeX, 'maximize': Maximize, 'minimize': Minimize, 'captions': Captions, 'settings': Settings, 'languages': Languages, 'rewind': RotateCcw, 'forward': RotateCw, 'theater': Theater, 'help': Help, 'pip': Pip, 'repeat': Repeat, 'gauge': Gauge };
   export type IconName = keyof typeof icons;
   /** File icons by type, like Google Drive Index's (archives, PDFs, Docs, Sheets, Slides, code, media). */
   export function fileIcon(mime: string, name = ''): IconName {

@@ -2,10 +2,10 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { AppEnv, DriveAboutResponse, DriveFile, DriveListResponse } from '../types';
 import { FOLDER_MIME } from '../../shared/types';
-import { quote, validId, FILE_FIELDS, type DriveClient } from '../services/drive-client';
+import { quote, validId, FILE_FIELDS, VISIBLE, type DriveClient } from '../services/drive-client';
 import { downloadLink } from '../services/links';
 import { settings } from '../settings';
-import { requireFolderAccess, unlockFolder } from '../services/folder-passwords';
+import { requireFolderAccess, unlockFolder, hideLocked } from '../services/folder-passwords';
 import { readJson } from '../services/drive-client';
 import type { Context } from 'hono';
 const drive = new Hono<AppEnv>();
@@ -33,13 +33,19 @@ export async function decorate(c: Context<AppEnv>, files: DriveFile[]) {
   return files;
 }
 
-drive.get('/files', async c => {
+/** One page of a folder, after its password check. /files and /sizes read the same cached page. */
+async function folderPage(c: Context<AppEnv>) {
   const client = c.get('drive'), resolved = await client.resolve(c.req.query('path'), c.req.query('id'));
   await requireFolderAccess(c, client, resolved.breadcrumbs.map(b => b.id));
-  const sort = c.req.query('sort') || 'name', direction = c.req.query('dir') === 'desc' ? ' desc' : '';
-  const field = ({ name: 'name', size: 'quotaBytesUsed', modifiedTime: 'modifiedTime' } as Record<string, string>)[sort] || 'name';
-  const pageToken = c.req.query('pageToken') || '';
+  const direction = c.req.query('dir') === 'desc' ? ' desc' : '', pageToken = c.req.query('pageToken') || '';
+  const field = ({ name: 'name', size: 'quotaBytesUsed', modifiedTime: 'modifiedTime' } as Record<string, string>)[c.req.query('sort') || 'name'] || 'name';
   const page: DriveListResponse = await client.cache.remember(`list:${resolved.folder.id}:${field}:${direction}:${pageToken}`, () => client.list([resolved.folder.id], '', pageToken, `folder,${field}${direction}`, settings(c.env).pageSize));
+  // A total is only known for a whole folder on one page, with every subfolder measured.
+  const total = () => page.nextPageToken || pageToken || page.files.some(f => f.mimeType === FOLDER_MIME && f.folderSize == null) ? null : page.files.reduce((sum, f) => sum + (f.mimeType === FOLDER_MIME ? f.folderSize! : Number(f.size || 0)), 0);
+  return { client, resolved, page, total };
+}
+drive.get('/files', async c => {
+  const { client, resolved, page, total } = await folderPage(c);
   // Folder totals can take dozens of Drive requests, so the listing answers at once and pages ask /api/sizes afterwards.
   if (c.req.query('sizes') === 'true' && settings(c.env).display.showSizes) await client.sizes(page.files);
   await decorate(c, page.files);
@@ -47,23 +53,14 @@ drive.get('/files', async c => {
   // Same-named items get their ID in links, so each one opens exactly.
   const counts = new Map<string, number>(); for (const file of page.files) counts.set(file.name, (counts.get(file.name) || 0) + 1);
   for (const file of page.files) { file.path = resolved.path + encodeURIComponent(file.name) + (file.mimeType === FOLDER_MIME ? '/' : ''); file.drive = client.index; if (counts.get(file.name)! > 1) file.duplicate = true; }
-  const totalSize = page.nextPageToken || pageToken || page.files.some(f => f.mimeType === FOLDER_MIME && f.folderSize == null) ? null : page.files.reduce((sum, f) => sum + (f.mimeType === FOLDER_MIME ? f.folderSize! : Number(f.size || 0)), 0);
-  return c.json({ ...resolved, ...page, totalSize });
+  return c.json({ ...resolved, ...page, totalSize: total() });
 });
-// Finds an item by ID in whichever drive holds it (Google Drive Index's id2path / findpath).
 // Folder totals for one listing page, fetched after the files are already on screen.
 drive.get('/sizes', async c => {
   if (!settings(c.env).display.showSizes) return c.json({ sizes: {}, totalSize: null });
-  const client = c.get('drive'), resolved = await client.resolve(c.req.query('path'), c.req.query('id'));
-  await requireFolderAccess(c, client, resolved.breadcrumbs.map(b => b.id));
-  const sort = c.req.query('sort') || 'name', direction = c.req.query('dir') === 'desc' ? ' desc' : '';
-  const field = ({ name: 'name', size: 'quotaBytesUsed', modifiedTime: 'modifiedTime' } as Record<string, string>)[sort] || 'name';
-  const pageToken = c.req.query('pageToken') || '';
-  const page: DriveListResponse = await client.cache.remember(`list:${resolved.folder.id}:${field}:${direction}:${pageToken}`, () => client.list([resolved.folder.id], '', pageToken, `folder,${field}${direction}`, settings(c.env).pageSize));
+  const { client, page, total } = await folderPage(c);
   await client.sizes(page.files);
-  const sizes = Object.fromEntries(page.files.filter(f => f.mimeType === FOLDER_MIME).map(f => [f.id, f.folderSize ?? null]));
-  const totalSize = page.nextPageToken || pageToken || page.files.some(f => f.mimeType === FOLDER_MIME && f.folderSize == null) ? null : page.files.reduce((sum, f) => sum + (f.mimeType === FOLDER_MIME ? f.folderSize! : Number(f.size || 0)), 0);
-  return c.json({ sizes, totalSize });
+  return c.json({ sizes: Object.fromEntries(page.files.filter(f => f.mimeType === FOLDER_MIME).map(f => [f.id, f.folderSize ?? null])), totalSize: total() });
 });
 drive.get('/file/:id', async c => {
   const client = c.get('drive'), result = await client.locate(c.req.param('id'));
@@ -108,14 +105,14 @@ drive.get('/search', async c => {
   // The whole drive, like Google Drive Index's /0:search (paginated).
   if (c.req.query('scope') === 'drive') {
     if (!filters.query) throw new HTTPException(400, { message: 'Type a name or filter to search.' });
-    const page = await searchDrive(client, filters.query, c.req.query('pageToken') || '', settings(c.env).searchPageSize);
+    const page = await searchDrive(c, client, filters.query, c.req.query('pageToken') || '', settings(c.env).searchPageSize);
     if (filters.sizeTest) page.files = page.files.filter(filters.sizeTest);
     for (const file of page.files) file.drive = client.index;
     return c.json({ ...await decorate(c, page.files).then(files => ({ ...page, files })), folderId: '' });
   }
   if (c.req.query('scope') === 'all') {
     if (!settings(c.env).searchAll) throw new HTTPException(403, { message: 'Searching every drive is turned off for this index.' });
-    const files = await searchEverywhere(client, filters.query);
+    const files = await searchEverywhere(c, client, filters.query);
     return c.json({ files: await decorate(c, filters.sizeTest ? files.filter(filters.sizeTest) : files), folderId: '', everywhere: true });
   }
   const resolved = await client.resolve(c.req.query('path'), c.req.query('id'));
@@ -140,6 +137,8 @@ drive.get('/search', async c => {
   const pageToken = c.req.query('pageToken') || '';
   const page = await client.cache.remember('search:' + JSON.stringify([folders, filters.query, pageToken]), () => client.list(folders, filters.query, pageToken, 'folder,name'));
   if (filters.sizeTest) page.files = page.files.filter(filters.sizeTest);
+  // Subfolder search can reach locked folders below the one the visitor opened.
+  page.files = await hideLocked(c, client, page.files, resolved.breadcrumbs.map(b => b.id));
   await decorate(c, page.files);
   return c.json({ ...page, folderId });
 });
@@ -147,8 +146,14 @@ drive.get('/search', async c => {
  * Searches one whole drive, like Google Drive Index: shared drives and My Drive use Drive's own index;
  * a folder root walks its subfolders (bounded) so results never come from outside the index.
  */
-export async function searchDrive(client: DriveClient, query: string, pageToken = '', pageSize = 50): Promise<DriveListResponse> {
-  const root = await client.root(), where = `trashed = false and name != '.password' and ${query}`;
+export async function searchDrive(c: Context<AppEnv>, client: DriveClient, query: string, pageToken = '', pageSize = 50): Promise<DriveListResponse> {
+  const page = await findInDrive(client, query, pageToken, pageSize);
+  // Drive's own index ignores folder passwords, so every whole-drive search filters locked folders here.
+  page.files = await hideLocked(c, client, page.files);
+  return page;
+}
+async function findInDrive(client: DriveClient, query: string, pageToken: string, pageSize: number): Promise<DriveListResponse> {
+  const root = await client.root(), where = `${VISIBLE} and ${query}`;
   const common = { fields: `nextPageToken,files(${FILE_FIELDS})`, pageSize: String(pageSize), orderBy: 'folder,name', ...(pageToken ? { pageToken } : {}) };
   if (root.driveId && root.driveId === root.id) return client.json('/files', { corpora: 'drive', driveId: root.id, includeItemsFromAllDrives: 'true', q: where, ...common });
   // My Drive root: files the account owns are the ones inside My Drive.
@@ -161,11 +166,11 @@ export async function searchDrive(client: DriveClient, query: string, pageToken 
   return client.list(folders.slice(0, 100), query, pageToken, 'folder,name', pageSize);
 }
 /** Whole-index search: the first page of every configured drive. */
-async function searchEverywhere(client: DriveClient, query: string) {
+async function searchEverywhere(c: Context<AppEnv>, client: DriveClient, query: string) {
   if (!query) throw new HTTPException(400, { message: 'Type a name or filter to search every drive.' });
   const results: DriveFile[] = [], seen = new Set<string>();
   for (const index of settings(client.env).drives.keys()) {
-    const page = await searchDrive(client.forDrive(index), query, '', 50);
+    const page = await searchDrive(c, client.forDrive(index), query, '', 50);
     for (const file of page.files) if (!seen.has(file.id)) { seen.add(file.id); file.drive = index; results.push(file); }
     if (client.remaining() <= 4) break;
   }
@@ -178,14 +183,16 @@ drive.get('/quota', async c => {
 });
 drive.get('/links', async c => {
   const client = c.get('drive'), resolved = await client.folderAt(c.req.query('path'), c.req.query('id'));
-  await requireFolderAccess(c, client, resolved.breadcrumbs.map(b => b.id));
+  const verified = resolved.breadcrumbs.map(b => b.id);
+  await requireFolderAccess(c, client, verified);
   const folders = [resolved.folder.id], seen = new Set(folders), links: string[] = []; const origin = new URL(c.req.url).origin;
   for (let offset = 0; offset < folders.length;) {
     const batch = folders.slice(offset, offset + 50); offset += batch.length; let token = '';
     do {
       if (client.remaining() <= 2) throw new HTTPException(422, { message: 'This folder is too large for one link list. Export a subfolder instead.' });
       const page = await client.list(batch, '', token, 'name', 1000);
-      for (const file of page.files) { if (file.mimeType === FOLDER_MIME) { if (!seen.has(file.id)) { seen.add(file.id); folders.push(file.id); } } else if (file.capabilities?.canDownload !== false) links.push(`${origin}/api/raw/${file.id}?download=1`); }
+      // Locked subfolders stay out of the list, as in search.
+      for (const file of await hideLocked(c, client, page.files, verified)) { if (file.mimeType === FOLDER_MIME) { if (!seen.has(file.id)) { seen.add(file.id); folders.push(file.id); } } else if (file.capabilities?.canDownload !== false) links.push(`${origin}/api/raw/${file.id}?download=1`); }
       token = page.nextPageToken || '';
     } while (token);
   }

@@ -89,6 +89,16 @@ test('CSV exports use a CSV filename instead of the default Office extension', a
   fake.files.push({ id: 'sheet', name: 'Budget', mimeType: 'application/vnd.google-apps.spreadsheet', parents: ['root-id'] });
   const response = await app.request('https://index.test/api/export/sheet?mimeType=text%2Fcsv', {}, fake.env);
   assert.equal(response.status, 200); assert.match(response.headers.get('Content-Disposition')!, /Budget\.csv$/);
+  assert.match(response.headers.get('Content-Security-Policy')!, /sandbox/);
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/export') ? Response.json({ error: { message: 'internal detail' } }, { status: 403 }) : fake.fetcher(input, init));
+  const failed = await app.request('https://index.test/api/export/sheet?mimeType=text%2Fcsv', {}, fake.env);
+  assert.equal(failed.status, 502); assert.doesNotMatch(await failed.text(), /internal detail/);
+});
+test('PDFs are not sandboxed, so browsers can show them; other files are', async t => {
+  const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
+  fake.files.push({ id: 'manual', name: 'manual.pdf', mimeType: 'application/pdf', parents: ['root-id'] });
+  const csp = (await app.request('https://index.test/api/raw/manual', {}, fake.env)).headers.get('Content-Security-Policy')!;
+  assert.doesNotMatch(csp, /sandbox/); assert.match(csp, /default-src 'none'/);
 });
 
 test('the Google Workspace filter returns documents without folders or regular files', async t => {
@@ -108,4 +118,11 @@ test('listings answer without walking folder sizes; /api/sizes adds them afterwa
   const sized = await (await app.request('https://index.test/api/sizes?path=/', {}, fake.env)).json() as any;
   assert.equal(sized.sizes['folder-a'], 8); assert.equal(sized.totalSize, 8);
   assert.deepEqual(await (await app.request('https://index.test/api/sizes?path=/', {}, { ...fake.env, SHOW_FILE_SIZE: 'false' })).json(), { sizes: {}, totalSize: null });
+});
+test('shortcuts, Forms and Sites stay out of listings and search, as in Google Drive Index', async t => {
+  const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
+  for (const [id, kind] of [['sc', 'shortcut'], ['fm', 'form'], ['st', 'site']]) fake.files.push({ id, name: 'notes ' + kind, mimeType: 'application/vnd.google-apps.' + kind, parents: ['folder-a'] });
+  const names = async (url: string) => ((await (await app.request('https://index.test' + url, {}, fake.env)).json()) as any).files.map((f: any) => f.name);
+  assert.deepEqual(await names('/api/files?path=/Projects/'), ['notes.md']);
+  assert.deepEqual(await names('/api/search?path=/Projects/&q=notes'), ['notes.md']);
 });

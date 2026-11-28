@@ -43,8 +43,8 @@ export function fakeDrive() {
       const parents = [...q.matchAll(/'([^']+)' in parents/g)].map(m => m[1]);
       const equal = /name = '((?:\\.|[^'])*)'/.exec(q)?.[1]?.replace(/\\(.)/g, '$1');
       const contains = [...q.matchAll(/name contains '((?:\\.|[^'])*)'/g)].map(m => m[1].replace(/\\(.)/g, '$1'));
-      const mime = /mimeType = '([^']+)'/.exec(q)?.[1], excludedMime = /mimeType != '([^']+)'/.exec(q)?.[1], mimePart = /mimeType contains '([^']+)'/.exec(q)?.[1];
-      return Response.json({ files: files.filter(f => !f.trashed && f.name !== '.password' && f.parents?.some(p => parents.includes(p)) && (!equal || f.name === equal) && contains.every(s => f.name.includes(s)) && (!mime || f.mimeType === mime) && (!excludedMime || f.mimeType !== excludedMime) && (!mimePart || f.mimeType.includes(mimePart))).map(f => ({ ...f })) });
+      const mime = /mimeType = '([^']+)'/.exec(q)?.[1], excludedMimes = [...q.matchAll(/mimeType != '([^']+)'/g)].map(m => m[1]), mimePart = /mimeType contains '([^']+)'/.exec(q)?.[1];
+      return Response.json({ files: files.filter(f => !f.trashed && f.name !== '.password' && f.parents?.some(p => parents.includes(p)) && (!equal || f.name === equal) && contains.every(s => f.name.includes(s)) && (!mime || f.mimeType === mime) && !excludedMimes.includes(f.mimeType) && (!mimePart || f.mimeType.includes(mimePart))).map(f => ({ ...f })) });
     }
     const fileId = url.pathname.split('/files/')[1]?.split('/')[0];
     const file = files.find(f => f.id === (fileId === 'root' ? 'root-id' : fileId));

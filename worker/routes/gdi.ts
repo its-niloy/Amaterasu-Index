@@ -34,7 +34,6 @@ async function body(c: Context<AppEnv>): Promise<Record<string, unknown>> {
   if (/form/i.test(type)) { const form = await c.req.raw.formData(); return Object.fromEntries([...form.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : ''])); }
   return {};
 }
-const cors = (c: Context<AppEnv>) => { c.header('Access-Control-Allow-Origin', '*'); };
 /** One file in Google Drive Index's listing shape, with its signed download link. */
 async function gdiFile(c: Context<AppEnv>, file: DriveFile) {
   const s = settings(c.env), folder = file.mimeType === FOLDER_MIME;
@@ -60,6 +59,8 @@ function directLinkBlocked(c: Context<AppEnv>) {
 async function findPath(c: Context<AppEnv>, preferred: number, id: string | undefined, view: boolean) {
   if (!id) return c.json({ error: 'Missing id parameter' }, 400);
   const located = await c.get('drive').forDrive(preferred).locate(validId(id));
+  // The path names the file, so it is only told to visitors who may open its folder.
+  await requireFolderAccess(c, c.get('drive').forDrive(located.drive), located.ancestors);
   const viewable = located.file.mimeType !== FOLDER_MIME && view;
   return c.redirect(`/${located.drive}:${located.path}${viewable ? '?a=view' : ''}`, 302);
 }
@@ -89,23 +90,20 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
     const client = c.get('drive').forDrive(index);
     if (name === 'search' && get) return shell(c);
     if (name === 'search' && method === 'POST') {
-      cors(c);
       const input = await body(c), q = String(input.q || '').replace(/[!='"<>/\\:]/g, '').replace(/[,|(){}]/g, ' ').trim();
       if (!q) return c.json({ nextPageToken: null, curPageIndex: 0, data: { files: [] } });
       const filters = searchFilters(q);
-      const result = await searchDrive(client, filters.query, String(input.page_token || ''), s.searchPageSize);
+      const result = await searchDrive(c, client, filters.query, String(input.page_token || ''), s.searchPageSize);
       const files = await Promise.all(result.files.map(async f => ({ ...await gdiFile(c, f), rootIdx: index })));
       return c.json({ nextPageToken: result.nextPageToken || null, curPageIndex: Number(input.page_index) || 0, data: { files } });
     }
     if (name === 'id2path' && method === 'POST') {
-      cors(c);
       const input = await body(c);
-      try { const located = await client.locate(validId(input.id)); return c.json({ path: `/${located.drive}:${located.path}` }); }
+      try { const located = await client.locate(validId(input.id)); await requireFolderAccess(c, client.forDrive(located.drive), located.ancestors); return c.json({ path: `/${located.drive}:${located.path}` }); }
       catch (error) { if (error instanceof HTTPException && error.status === 404) return c.json({ path: null }, 404); throw error; }
     }
     if (name === 'findpath' && get) return findPath(c, index, url.searchParams.get('id') || undefined, url.searchParams.get('view') === 'true');
     if (name === 'fallback' && method === 'POST') {
-      cors(c);
       const input = await body(c), located = await client.locate(validId(input.id)), scoped = client.forDrive(located.drive);
       if (located.file.mimeType === FOLDER_MIME && input.type === 'folder') {
         await requireFolderAccess(c, scoped, [...located.ancestors, located.file.id]);
@@ -130,7 +128,6 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
   const client = c.get('drive').forDrive(index), relative = match[2];
 
   if (method === 'POST') {
-    cors(c);
     const input = await body(c);
     if (relative.endsWith('/')) {
       // GDI clients send the folder's ID with the listing request; it picks between same-named folders.

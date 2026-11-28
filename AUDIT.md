@@ -91,7 +91,7 @@ What this repo does: It exposes a configured Google Drive tree through a TypeScr
 
 **Deployment impact:** This changes upload-token encryption-key derivation. Existing in-progress upload sessions issued by the previous code will be rejected after deployment and must be restarted. Ordinary admin cookies are unchanged.
 
-The review covered active Worker services/routes/middleware, client state/API/upload logic, pages and shared controls, build/deployment configuration, security headers and test fixtures. The generator is absent from the current tree and was not recreated. Archived `legacy/rin-index` code and generated dependency implementations were not audited line by line.
+The review covered active Worker services/routes/middleware, client state/API/upload logic, pages and shared controls, build/deployment configuration, security headers and test fixtures. The generator is absent from the current tree and was not recreated. Generated dependency implementations were not audited line by line.
 
 No live Google credentials or Cloudflare production credentials were used. Live account/scope changes, multi-gigabyte transfers, real media/Workspace export content, physical-device/assistive-technology behavior, distributed concurrent writers and production Free-plan CPU/network behavior remain unverified. Existing isolate-local cache and best-effort name-collision limitations still apply; these fixes do not provide a cross-isolate transaction lock.
 

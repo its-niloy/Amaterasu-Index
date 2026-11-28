@@ -6,7 +6,7 @@ import { settings } from '../settings';
 import type { Context } from 'hono';
 import type { DriveFile } from '../../shared/types';
 import type { DriveClient } from '../services/drive-client';
-import { requireFolderAccess } from '../services/folder-passwords';
+import { requireFolderAccess, protectingFolder } from '../services/folder-passwords';
 const media = new Hono<AppEnv>();
 const OFFICE = 'application/vnd.openxmlformats-officedocument.';
 export const EXPORTS: Record<string, { mime: string; extension: string }> = {
@@ -23,6 +23,9 @@ const EXPORT_EXTENSIONS: Record<string, string> = {
   'text/plain': '.txt', 'text/html': '.html', 'text/markdown': '.md', 'text/csv': '.csv', 'text/tab-separated-values': '.tsv',
   'application/zip': '.zip', 'application/epub+zip': '.epub', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/svg+xml': '.svg'
 };
+// Active documents run on an opaque origin, even when a visitor opens the raw URL directly. PDFs skip `sandbox`:
+// Chrome refuses to show them in a sandboxed document, and its viewer runs PDF scripts outside this origin anyway.
+const SANDBOX = "default-src 'none'; media-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'";
 function disposition(name: string, attachment: boolean) { return `${attachment ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name).replaceAll("'", '%27')}`; }
 /** Google Drive Index export choices for Workspace files, selected with `?fmt=`. */
 const FORMATS: Record<string, Record<string, string>> = {
@@ -51,8 +54,7 @@ export async function streamFile(c: Context<AppEnv>, client: DriveClient, file: 
   if (format) out.set('Content-Type', format.mime);
   out.set('Content-Disposition', disposition(file.name + (format?.extension || ''), options.download));
   out.set('Cache-Control', 'private, no-cache');
-  // Active documents run on an opaque origin, even when a visitor opens the raw URL directly.
-  out.set('Content-Security-Policy', "sandbox; default-src 'none'; media-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'");
+  out.set('Content-Security-Policy', (out.get('Content-Type')?.startsWith('application/pdf') ? '' : 'sandbox; ') + SANDBOX);
   out.set('X-Content-Type-Options', 'nosniff');
   if (s.corsDownloads) out.set('Access-Control-Allow-Origin', '*');
   return new Response(response.body, { status: response.status, headers: out });
@@ -69,7 +71,10 @@ media.get('/export/:fileId', async c => {
   const requested = c.req.query('mimeType') || EXPORTS[file.mimeType]?.mime || '';
   if (!file.mimeType.startsWith('application/vnd.google-apps.') || !requested || requested.length > 200 || /[\r\n]/.test(requested)) throw new HTTPException(400, { message: 'Choose an export format for a Google Workspace file.' });
   const response = await client.request(`/files/${file.id}/export`, { mimeType: requested });
-  const headers = new Headers({ 'Content-Type': requested, 'Content-Disposition': disposition(file.name + (EXPORT_EXTENSIONS[requested] || ''), true), 'Cache-Control': 'private, no-cache' });
+  // Never pass Google's error body through; it can name internal details.
+  if (!response.ok) { await response.body?.cancel(); throw new HTTPException(response.status === 404 ? 404 : response.status === 400 ? 400 : 502, { message: response.status === 400 ? 'Google Drive cannot export this file in that format.' : 'Google Drive could not export this file. Try again.' }); }
+  const headers = new Headers({ 'Content-Type': requested, 'Content-Disposition': disposition(file.name + (EXPORT_EXTENSIONS[requested] || ''), true), 'Cache-Control': 'private, no-cache',
+    'Content-Security-Policy': 'sandbox; ' + SANDBOX, 'X-Content-Type-Options': 'nosniff' });
   return new Response(response.body, { status: response.status, headers });
 });
 media.get('/thumb/:fileId', async c => {
@@ -84,7 +89,8 @@ media.get('/thumb/:fileId', async c => {
   if (!response.ok) throw new HTTPException(404, { message: 'Thumbnail is unavailable.' });
   const type = response.headers.get('Content-Type') || '';
   if (!type.startsWith('image/')) throw new HTTPException(502, { message: 'Invalid thumbnail format.' });
-  const privateIndex = settings(c.env).privateIndex;
-  return new Response(response.body, { headers: { 'Content-Type': type, 'Cache-Control': privateIndex ? 'private, max-age=3600' : 'public, max-age=3600', 'Content-Security-Policy': 'sandbox' } });
+  // Shared caches must not keep thumbnails that a folder password protects.
+  const shared = !settings(c.env).privateIndex && !await protectingFolder(client.forDrive(drive), ancestors);
+  return new Response(response.body, { headers: { 'Content-Type': type, 'Cache-Control': shared ? 'public, max-age=3600' : 'private, max-age=3600', 'Content-Security-Policy': 'sandbox' } });
 });
 export default media;

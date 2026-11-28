@@ -31,7 +31,7 @@ It is built to be hosted publicly, for anyone to use:
 
 The generated file has the whole Amaterasu Index UI built in. Credentials are embedded unless *Include credentials in the code* is off. In that case the page lists the secrets to add under **Settings → Variables and Secrets**. Values set there override the embedded ones.
 
-To edit the downloaded file later, change `AMATERASU_CONFIG` at the top of `worker.js`. Settings are grouped by purpose with instructions beside each value. Keep the quotes and commas; optional settings have `//` before their name, which you can remove to enable them. Multi-drive lists, visitor accounts and service account keys use formatted objects inside `JSON.stringify(...)`. The readable Worker code follows, grouped by source module, and packaged website files are at the end. Paste the complete edited file into Cloudflare and deploy again.
+To edit the downloaded file later, change `AMATERASU_CONFIG` at the top of `worker.js`. It follows Google Drive Index's `authConfig` style: every setting is listed, grouped by purpose, with a short note at the end of the line. Text goes in quotes; `true`, `false` and numbers don't. `DRIVES` and `INDEX_USERS` are plain lists with one `{ ... }` per entry. An empty `""` or `[]` means the setting isn't used. The readable Worker code follows, grouped by source module, and packaged website files are at the end. Paste the complete edited file into Cloudflare and deploy again.
 
 ## Local development
 

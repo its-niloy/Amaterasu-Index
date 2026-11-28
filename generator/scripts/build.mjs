@@ -75,8 +75,8 @@ const result = await esbuild({
 //
 // HOW TO EDIT
 // 1. Change your settings in AMATERASU_CONFIG below.
-// 2. Keep quotes around text, including "true" and "false", and keep the commas.
-// 3. Optional settings start with // before their name. Remove that // to enable one.
+// 2. Text goes in quotes. true, false and numbers don't. Keep the commas.
+// 3. Lists such as DRIVES and INDEX_USERS take one { ... } per entry. Leave "" or [] for unused settings.
 // 4. Paste this whole file into Cloudflare's Worker editor and choose Deploy.
 //
 // Non-empty Cloudflare Variables and Secrets override the settings in this file.

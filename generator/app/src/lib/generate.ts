@@ -28,7 +28,6 @@ export function settings() {
   if (form.searchAll) values.SEARCH_ALL_DRIVES = 'true';
 
   if (form.theme !== 'dark') values.DEFAULT_THEME = form.theme;
-  if (form.accent !== 'neutral') values.THEME_ACCENT = form.accent;
   if (!form.showSizes) values.SHOW_FILE_SIZE = 'false';
   if (!form.showModified) values.SHOW_MODIFIED = 'false';
   if (!form.showQuota) values.SHOW_QUOTA = 'false';

@@ -28,3 +28,12 @@ test('auth and CSRF gates run before Drive or body work', async () => {
   assert.equal((await app.request('https://index.test/api/auth/login', { method: 'POST', headers: { Origin: 'https://evil.test' } }, env)).status, 403);
   assert.equal((await app.request('https://index.test/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' }, env)).status, 400);
 });
+test('password sign-in is rate limited per IP before the password is checked', async () => {
+  const keys: string[] = [];
+  const env = { ...fakeDrive().env, LOGIN_LIMITER: { limit: async ({ key }: { key: string }) => { keys.push(key); return { success: keys.length <= 2 }; } } as RateLimit };
+  const login = () => app.request('https://index.test/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.9' }, body: JSON.stringify({ username: 'admin', password: 'wrong' }) }, env);
+  assert.equal((await login()).status, 401);
+  assert.equal((await login()).status, 401);
+  assert.equal((await login()).status, 429);
+  assert.deepEqual(keys, ['203.0.113.9', '203.0.113.9', '203.0.113.9']);
+});

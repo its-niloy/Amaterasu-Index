@@ -1,6 +1,8 @@
 import type { DriveClient } from './services/drive-client';
 export type { DriveFile, DriveListResponse, DriveAboutResponse } from '../shared/types';
-export interface Env extends Omit<Cloudflare.Env, 'DRIVE_ID' | 'DRIVE_SCOPE' | 'SITE_NAME' | 'ROOT_LABEL' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'GOOGLE_REFRESH_TOKEN' | 'ADMIN_USERNAME' | 'ADMIN_PASSWORD' | 'INDEX_PUBLIC' | 'INDEX_USERNAME' | 'INDEX_PASSWORD' | 'PROTECT_FILE_LINK'> {
+export interface Env extends Omit<Cloudflare.Env, 'DRIVE_ID' | 'DRIVE_SCOPE' | 'SITE_NAME' | 'ROOT_LABEL' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'GOOGLE_REFRESH_TOKEN' | 'ADMIN_USERNAME' | 'ADMIN_PASSWORD' | 'INDEX_PUBLIC' | 'INDEX_USERNAME' | 'INDEX_PASSWORD' | 'PROTECT_FILE_LINK' | 'LOGIN_LIMITER'> {
+  /** Absent in local tests and older deployments; sign-in is then not rate limited. */
+  LOGIN_LIMITER?: RateLimit;
   DRIVE_ID: string;
   DRIVE_SCOPE: string;
   SITE_NAME: string;

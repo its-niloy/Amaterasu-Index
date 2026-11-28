@@ -2,9 +2,10 @@
 // The built UI is inlined (see generator/scripts/build.mjs), so no Assets binding is needed.
 import app from '../../../worker/index';
 import { assets, headerRules, type InlineAsset } from 'amaterasu:assets';
+import { toEnv } from '../config-source';
 
 // Replaced by the generator. Dashboard Variables and Secrets with a non-empty value override it.
-declare const AMATERASU_CONFIG: Record<string, string>;
+declare const AMATERASU_CONFIG: Record<string, unknown>;
 
 const decoded = new Map<string, Uint8Array>();
 function body(path: string, asset: InlineAsset) {
@@ -38,7 +39,7 @@ export function serveAsset(request: Request): Response {
 const ASSETS = { fetch: (input: Request | string) => serveAsset(typeof input === 'string' ? new Request(input) : input) };
 
 function merged(env: Record<string, unknown>) {
-  const result: Record<string, unknown> = { ...AMATERASU_CONFIG };
+  const result: Record<string, unknown> = toEnv(AMATERASU_CONFIG);
   for (const [key, value] of Object.entries(env ?? {})) if (value !== '' && value !== undefined && value !== null) result[key] = value;
   result.ASSETS = ASSETS;
   return result;
