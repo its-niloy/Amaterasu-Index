@@ -9,4 +9,4 @@ dist/
 test-results/
 .playwright-cli/
 output/
-.impeccable/review/
+.impeccable/
