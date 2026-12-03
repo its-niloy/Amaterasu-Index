@@ -38,3 +38,24 @@ test('moves reject collisions and folder cycles', async t => {
   const cycle = await call({ path: '/', ids: ['folder-a'], to: '/Projects/Nested/' });
   assert.equal((await cycle.json() as any).results[0].ok, false);
 });
+test('a move picks the exact destination folder when names repeat', async t => {
+  const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
+  fake.files.push({ id: 'twin-old', name: 'Twin', mimeType: FOLDER_MIME, parents: ['root-id'], createdTime: '2020-01-01T00:00:00Z' }, { id: 'twin-new', name: 'Twin', mimeType: FOLDER_MIME, parents: ['root-id'], createdTime: '2024-01-01T00:00:00Z' });
+  const headers = { Cookie: `amaterasu_admin=${await signSession(fake.env)}`, 'Content-Type': 'application/json' };
+  const response = await app.request('https://index.test/api/manage/move', { method: 'PATCH', headers, body: JSON.stringify({ path: '/Projects/', ids: ['file-a'], to: '/Twin/', toId: 'twin-new' }) }, fake.env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(fake.files.find(f => f.id === 'file-a')!.parents, ['twin-new']);
+});
+test('copy pastes files, names same-folder copies "Copy of", and refuses folders', async t => {
+  const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
+  const headers = { Cookie: `amaterasu_admin=${await signSession(fake.env)}`, 'Content-Type': 'application/json' };
+  const call = (body: object) => app.request('https://index.test/api/manage/copy', { method: 'POST', headers, body: JSON.stringify(body) }, fake.env);
+  assert.equal((await call({ path: '/Projects/', ids: ['file-a'], to: '/' })).status, 200);
+  const original = fake.files.find(f => f.id === 'file-a')!;
+  assert.ok(fake.files.some(f => f.id.startsWith('copy-') && f.name === original.name && f.parents?.[0] === 'root-id'));
+  assert.equal((await call({ path: '/Projects/', ids: ['file-a'], to: '/Projects/' })).status, 200);
+  assert.ok(fake.files.some(f => f.name === 'Copy of ' + original.name && f.parents?.[0] === 'folder-a'));
+  assert.equal(original.parents?.[0], 'folder-a');
+  const folder = await (await call({ path: '/', ids: ['folder-a'], to: '/' })).json() as any;
+  assert.equal(folder.results[0].ok, false);
+});

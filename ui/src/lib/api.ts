@@ -43,11 +43,11 @@ export const api = {
   quota: () => request<DriveAboutResponse>('/api/quota?' + withDrive({})),
   folder: (path: string, name: string, reuse = false, folderId = '', drive = activeDrive) => json<{ folder: DriveFile; existed: boolean }>('/api/manage/folder?' + withDrive({}, drive), { path, name, reuse, folderId }),
   rename: (path: string, id: string, name: string, folderId = '') => json<{ item: DriveFile }>('/api/manage/rename?' + withDrive({}), { path, id, name, folderId }, 'PATCH'),
-  async batch(action: 'move' | 'trash', path: string, ids: string[], to?: string, folderId = '') {
+  async batch(action: 'move' | 'copy' | 'trash', path: string, ids: string[], to?: string, folderId = '', toId = '') {
     const results: MutationResult[] = [];
     for (let offset = 0; offset < ids.length; offset += 12) {
       try {
-        const part = await json<{ results: MutationResult[] }>('/api/manage/' + action + '?' + withDrive({}), { path, ids: ids.slice(offset, offset + 12), to, folderId }, action === 'move' ? 'PATCH' : 'POST');
+        const part = await json<{ results: MutationResult[] }>('/api/manage/' + action + '?' + withDrive({}), { path, ids: ids.slice(offset, offset + 12), to, folderId, toId }, action === 'move' ? 'PATCH' : 'POST');
         results.push(...part.results);
       } catch (error) {
         // Earlier groups have already changed Drive; never discard their confirmed outcomes.

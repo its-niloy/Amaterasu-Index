@@ -49,6 +49,7 @@ export function fakeDrive() {
     const fileId = url.pathname.split('/files/')[1]?.split('/')[0];
     const file = files.find(f => f.id === (fileId === 'root' ? 'root-id' : fileId));
     if (!file) return Response.json({ error: 'missing' }, { status: 404 });
+    if (url.pathname.endsWith('/copy') && init.method === 'POST') { const copy = { ...file, ...JSON.parse(String(init.body)), id: 'copy-' + files.length }; files.push(copy); return Response.json(copy); }
     if (init.method === 'PATCH') { Object.assign(file, JSON.parse(String(init.body || '{}'))); if (url.searchParams.has('addParents')) file.parents = [url.searchParams.get('addParents')!]; return Response.json(file); }
     if (url.searchParams.get('alt') === 'media' || url.pathname.endsWith('/export')) return new Response('content!', { status: new Headers(init.headers).has('Range') ? 206 : 200, headers: { 'Content-Type': file.mimeType, 'Content-Length': '8', 'Content-Range': 'bytes 0-7/8', ETag: 'test-etag' } });
     return Response.json(file);

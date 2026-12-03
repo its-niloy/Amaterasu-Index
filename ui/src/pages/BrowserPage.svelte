@@ -1,7 +1,7 @@
 <script lang="ts">
   import { displayPath } from '../lib/format';
   import { api, browseUrl, crumbUrl, message, rememberFolder } from '../lib/api';
-  import { appState, refreshQuota, toast } from '../lib/stores.svelte';
+  import { appState, refreshQuota, toast, navigate, clipboard } from '../lib/stores.svelte';
   import type { Listing, DriveFile } from '../../../shared/types';
   import { bytes } from '../lib/format';
   import Icon from '../ui/Icon.svelte';
@@ -12,7 +12,7 @@
   import FolderPicker from '../ui/FolderPicker.svelte';
   import SelectionBar from '../ui/SelectionBar.svelte';
   import Checkbox from '../ui/Checkbox.svelte';
-  import { rawUrl, ApiError } from '../lib/api';
+  import { rawUrl, ApiError, itemUrl } from '../lib/api';
   import { FOLDER_MIME } from '../../../shared/types';
   import { remember, recall, forgetListings } from '../lib/listing-cache';
   import { markdown } from '../lib/markdown';
@@ -78,7 +78,48 @@
   });
   async function more() { if (!data?.nextPageToken) return; const original = data; let current = original; busy = true; error = ''; try { const next = await api.files(path, { sort, dir: direction, pageToken: data.nextPageToken, ...(folderHint ? { id: folderHint } : {}) }); if (data === original) { data = { ...next, files: [...original.files, ...next.files], totalSize: null }; current = data; appState.directory = { path: data.path, files: data.files, updated: Date.now() }; } } catch (e) { if (data === original) error = message(e); } finally { if (data === current) busy = false; } }
   function choose(id: string) { selected = selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id]; }
-  function open(next: typeof action, file?: DriveFile) { action = next; item = file || null; actionIds = file ? [file.id] : [...selected]; name = next === 'rename' ? file?.name || '' : ''; destination = '/'; actionError = ''; }
+  function open(next: typeof action, file?: DriveFile) { action = next; item = file || null; actionIds = file ? [file.id] : [...selected]; name = next === 'rename' ? file?.name || '' : ''; destination = path; actionError = ''; }
+  /** Dragging items onto a folder row moves them there, without the dialog. */
+  async function transfer(action: 'move' | 'copy', from: string, ids: string[], folderId: string | undefined, to: string, toId: string | undefined, where: string) {
+    try {
+      const failed = (await api.batch(action, from, ids, to, folderId, toId)).filter(r => !r.ok), done = ids.length - failed.length;
+      toast(failed.length ? failed.map(r => r.error).join(' ') : `${action === 'move' ? 'Moved' : 'Copied'} ${done} ${done === 1 ? 'item' : 'items'} to ${where}.`, failed.length ? 'info' : 'success');
+      return !failed.length;
+    } catch (e) { toast(message(e), 'info'); return false; } finally { revision++; void refreshQuota(); }
+  }
+  const dropOn = (ids: string[], folder: DriveFile) => transfer('move', path, ids, data?.folder.id, folder.path ?? path + encodeURIComponent(folder.name) + '/', folder.id, `“${folder.name}”`);
+  function clip(mode: 'cut' | 'copy', ids: string[]) {
+    clipboard.items = { mode, drive: appState.drive, path, folderId: data?.folder.id || '', ids };
+    toast(`${mode === 'cut' ? 'Cut' : 'Copied'} ${ids.length} ${ids.length === 1 ? 'item' : 'items'}. Open a folder and press Ctrl+V to paste.`, 'info');
+  }
+  async function paste() {
+    const items = clipboard.items; if (!items || !data) return;
+    // Each drive has its own Drive client on the Worker, so items paste within the drive they came from.
+    if (items.drive !== appState.drive) { toast('Paste into a folder on the drive these items came from.', 'info'); return; }
+    if (await transfer(items.mode === 'cut' ? 'move' : 'copy', items.path, items.ids, items.folderId, path, data.folder.id, 'this folder') && items.mode === 'cut') clipboard.items = null;
+  }
+  const uploadHref = $derived('/uploads?' + new URLSearchParams({ drive: String(appState.drive), path, ...(data?.folder.id && folderHint ? { id: data.folder.id } : {}) }));
+  // Google Drive's shortcuts. Typing in a field, an open dialog or menu keeps its own keys.
+  function keys(event: KeyboardEvent) {
+    const target = event.target as HTMLElement, key = event.key, mod = event.ctrlKey || event.metaKey;
+    if (event.defaultPrevented || action || locked || !data || document.querySelector('dialog[open]') || target.closest('input:not([type=checkbox]), textarea, select, [contenteditable="true"], [role=menu], [role=listbox]')) return;
+    const chosen = data.files.filter(f => selected.includes(f.id)), lower = key.toLowerCase();
+    const run = (fn: () => void) => { event.preventDefault(); fn(); };
+    if (mod && lower === 'a') run(() => selected = shown.map(f => f.id));
+    // Leave the browser's own copy alone while text on the page is highlighted.
+    else if (mod && (lower === 'c' || lower === 'x') && canManage && chosen.length && !getSelection()?.toString()) run(() => clip(lower === 'x' ? 'cut' : 'copy', chosen.map(f => f.id)));
+    else if (mod && lower === 'v' && canManage && clipboard.items) run(() => void paste());
+    else if (mod || event.altKey) return;
+    else if (key === 'Escape' && selected.length) run(() => selected = []);
+    else if (key === '/') run(() => document.getElementById('file-search')?.focus());
+    else if (key === 'Enter' && chosen.length === 1 && !target.closest('a, button')) run(() => navigate(itemUrl(chosen[0])));
+    else if (!canManage) return;
+    else if ((key === 'Delete' || key === '#') && chosen.length) run(() => open('trash'));
+    else if ((key === 'F2' || key === 'n') && chosen.length === 1) run(() => open('rename', chosen[0]));
+    else if ((lower === 'z' || lower === 'm') && !event.shiftKey && chosen.length) run(() => open('move'));
+    else if (key === 'F' && event.shiftKey) run(() => open('folder'));
+    else if (key === 'U' && event.shiftKey) run(() => navigate(uploadHref));
+  }
   async function save() {
     if (saving || !action) return; saving = true; actionError = '';
     try {
@@ -93,8 +134,9 @@
     } catch (e) { actionError = message(e); } finally { saving = false; }
   }
 </script>
+<svelte:window onkeydown={keys} />
 <div class="page browser-page">
-  <header class="page-head spread"><div><h1>{data?.breadcrumbs.at(-1)?.name || (path === '/' ? appState.config?.rootLabel || 'My Drive' : displayPath(path.split('/').filter(Boolean).at(-1) || 'Files'))}</h1><p>Browse, preview, and share your files.</p></div><div class="cluster">{#if canManage}<button class="btn-quiet" type="button" onclick={() => open('folder')}><Icon name="plus" />New folder</button><a class="btn btn-primary" href={'/uploads?' + new URLSearchParams({ drive: String(appState.drive), path, ...(data?.folder.id && folderHint ? { id: data.folder.id } : {}) })}><Icon name="upload" />Upload files</a>{/if}</div></header>
+  <header class="page-head spread"><div><h1>{data?.breadcrumbs.at(-1)?.name || (path === '/' ? appState.config?.rootLabel || 'My Drive' : displayPath(path.split('/').filter(Boolean).at(-1) || 'Files'))}</h1><p>Browse, preview, and share your files.</p></div><div class="cluster">{#if canManage}<button class="btn-quiet" type="button" title="Shift+F" onclick={() => open('folder')}><Icon name="plus" />New folder</button><a class="btn btn-primary" href={uploadHref} title="Shift+U"><Icon name="upload" />Upload files</a>{/if}</div></header>
   {#if locked}<PasswordPrompt {path} onunlock={() => revision++} />{:else}
   {#if head}<section class="panel panel-pad readme-panel head-panel" aria-label="HEAD.md"><article class="markdown-preview">{@html markdown(head)}</article></section>{/if}
   <div class="stats compact-stats"><div class="stat panel"><div class="stat-head"><Icon name="folder" /><h3>Items</h3></div><strong class="stat-value">{data ? data.files.length + (data.nextPageToken ? '+' : '') : '–'}</strong><span class="stat-note">{data?.nextPageToken ? 'More items available below' : 'Files and folders'}</span></div>{#if display?.showSizes !== false}<div class="stat panel"><div class="stat-head"><Icon name="drive" /><h3>Folder size</h3></div><strong class="stat-value">{sizing && data?.totalSize == null ? '…' : bytes(data?.totalSize)}</strong><span class="stat-note">{sizing ? 'Adding up folders…' : data?.totalSize == null ? 'Too large to total quickly' : 'Includes nested files'}</span></div>{/if}{#if display?.showQuota !== false}<div class="stat panel"><div class="stat-head"><Icon name="drive" /><h3>Storage used</h3></div><strong class="stat-value">{bytes(quota?.usage)}</strong><span class="stat-note">{quota?.limit ? 'of ' + bytes(quota.limit) + ' total storage' : quota ? 'No account limit reported' : 'Storage information unavailable'}</span></div>{/if}</div>
@@ -104,7 +146,7 @@
     <div class="explorer-toolbar spread"><div class="cluster">{#if data && data.breadcrumbs.length > 1}<a class="btn btn-icon" href={crumbUrl(data.breadcrumbs.at(-2)!)} aria-label="Go to parent folder"><Icon name="back" /></a>{/if}<h2>Files</h2><button type="button" class="btn-icon" aria-label="Refresh folder" disabled={busy} onclick={() => revision++}><Icon name="refresh" size={16} /></button>{#if data?.files.length}<Checkbox class="select-all" label="Select all" text="Select all" checked={selected.length === data.files.length} indeterminate={selected.length > 0 && selected.length < data.files.length} onchange={(checked) => selected = checked ? data!.files.map(f => f.id) : []} />{/if}</div><div class="cluster">{#if data && data.files.length > 1}<label class="filter-field"><Icon name="search" size={15} /><input type="search" bind:value={filter} placeholder="Filter files…" aria-label="Filter the loaded files by name" /></label>{/if}<div class="sort-label"><span>Sort by</span><div class="sort-select"><Select label="Sort files" value={sort} onchange={(value) => sort = value} options={[{ value: 'name', label: 'Name' }, { value: 'size', label: 'Size' }, { value: 'modifiedTime', label: 'Modified' }]} /></div></div><button class="btn-icon" type="button" onclick={() => direction = direction === 'asc' ? 'desc' : 'asc'} aria-label={direction === 'asc' ? 'Sort descending' : 'Sort ascending'}><Icon name="list" size={16} /><span class="sort-direction">{direction === 'asc' ? '↑' : '↓'}</span></button><div class="segmented" aria-label="View"><button type="button" class:active={!grid} aria-pressed={!grid} aria-label="List view" onclick={() => grid = false}><Icon name="list" size={16} /></button><button type="button" class:active={grid} aria-pressed={grid} aria-label="Grid view" onclick={() => grid = true}><Icon name="grid" size={16} /></button></div></div></div>
     {/if}
     {#if error}<div class="feedback" data-tone="danger" role="alert"><Icon name="alert" /><span>{error}</span><button class="btn-quiet" type="button" onclick={() => revision++}>Retry</button></div>{/if}
-    {#if busy && !data}<div class="loading-state" role="status"><span class="spinner"></span>Loading files…</div>{:else if data?.files.length && !shown.length}<EmptyState icon="search" title="No matching files" description={'Nothing loaded here has “' + filter.trim() + '” in its name.' + (data.nextPageToken ? ' Scroll down to load more.' : '')} />{:else if data?.files.length}<FileList files={shown} {grid} {selected} onselect={choose} {sort} dir={direction} onsort={(field) => { if (sort === field) direction = direction === 'asc' ? 'desc' : 'asc'; else { sort = field; direction = 'asc'; } }} manageable={canManage} onmanage={(next, file) => open(next, file)} />{:else if !error}<EmptyState title="This folder is empty" description={canManage ? 'Upload a file or create a folder to get started.' : 'Files will appear here when they are added.'} />{/if}
+    {#if busy && !data}<div class="loading-state" role="status"><span class="spinner"></span>Loading files…</div>{:else if data?.files.length && !shown.length}<EmptyState icon="search" title="No matching files" description={'Nothing loaded here has “' + filter.trim() + '” in its name.' + (data.nextPageToken ? ' Scroll down to load more.' : '')} />{:else if data?.files.length}<FileList files={shown} {grid} {selected} onselect={choose} {sort} dir={direction} onsort={(field) => { if (sort === field) direction = direction === 'asc' ? 'desc' : 'asc'; else { sort = field; direction = 'asc'; } }} manageable={canManage} onmanage={(next, file) => open(next, file)} onmovedrop={canManage ? dropOn : undefined} cut={clipboard.items?.mode === 'cut' && clipboard.items.drive === appState.drive && clipboard.items.path === path ? clipboard.items.ids : []} />{:else if !error}<EmptyState title="This folder is empty" description={canManage ? 'Upload a file or create a folder to get started.' : 'Files will appear here when they are added.'} />{/if}
     {#if data?.nextPageToken}<div class="load-more" bind:this={sentinel}><button class="btn-quiet" type="button" disabled={busy} onclick={more}>{busy ? 'Loading…' : 'Load more files'}</button></div>{/if}
     <footer class="explorer-footer spread"><span class="small muted numeric">{data ? summary : 'Drive explorer'}</span><a class="btn btn-link" href={'/api/links?' + new URLSearchParams({ drive: String(appState.drive), path, ...(folderHint ? { id: folderHint } : {}) })} download><Icon name="download" size={14} />Download links</a></footer>
   </section>
@@ -115,6 +157,6 @@
   <Modal title={action === 'folder' ? 'New folder' : action === 'rename' ? 'Rename item' : action === 'move' ? 'Move selection' : 'Move to trash'} onclose={() => { if (!saving) action = null; }}>
     {#if action === 'folder' || action === 'rename'}<form id="manage-form" onsubmit={(e) => { e.preventDefault(); void save(); }}><label class="field"><span>{action === 'folder' ? 'Folder name' : 'Name'}</span><input required maxlength="500" bind:value={name} disabled={saving} autocomplete="off" /></label></form>{:else if action === 'move'}<p>Choose a destination for {actionIds.length} {actionIds.length === 1 ? 'item' : 'items'}.</p><FolderPicker bind:value={destination} excluded={actionIds} />{:else}<p>{actionIds.length === 1 && item ? `“${item.name}”` : `${actionIds.length} items`} will move to Google Drive’s trash. You can restore them from Google Drive for 30 days.</p>{/if}
     {#if actionError}<p class="feedback" data-tone="danger" role="alert">{actionError}</p>{/if}
-    {#snippet actions()}<button class="btn-quiet" type="button" disabled={saving} onclick={() => action = null}>Cancel</button><button class={action === 'trash' ? 'btn-danger' : 'btn-primary'} type="button" disabled={saving || ((action === 'folder' || action === 'rename') && !name.trim())} onclick={save}>{saving ? 'Saving…' : action === 'trash' ? 'Move to trash' : action === 'move' ? 'Move here' : action === 'folder' ? 'Create folder' : 'Save name'}</button>{/snippet}
+    {#snippet actions()}<button class="btn-quiet" type="button" disabled={saving} onclick={() => action = null}>Cancel</button><button class={action === 'trash' ? 'btn-danger' : 'btn-primary'} type="button" disabled={saving || ((action === 'folder' || action === 'rename') && !name.trim()) || (action === 'move' && destination === path)} onclick={save}>{saving ? 'Saving…' : action === 'trash' ? 'Move to trash' : action === 'move' ? 'Move' : action === 'folder' ? 'Create folder' : 'Save name'}</button>{/snippet}
   </Modal>
 {/if}

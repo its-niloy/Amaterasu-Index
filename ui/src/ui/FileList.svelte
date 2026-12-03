@@ -8,7 +8,15 @@
   import { bytes, date } from '../lib/format';
   import { itemUrl, downloadUrl, canDownload } from '../lib/api';
   import { appState } from '../lib/stores.svelte';
-  let { files, grid = false, selected = [], onselect, onmanage, manageable = false, sort = '', dir = 'asc', onsort }: { files: DriveFile[]; grid?: boolean; selected?: string[]; onselect?: (id: string) => void; onmanage?: (action: 'rename' | 'move' | 'trash', file: DriveFile) => void; manageable?: boolean; sort?: string; dir?: string; onsort?: (field: string) => void } = $props();
+  let { files, grid = false, selected = [], onselect, onmanage, manageable = false, sort = '', dir = 'asc', onsort, onmovedrop, cut = [] }: { files: DriveFile[]; cut?: string[]; grid?: boolean; selected?: string[]; onselect?: (id: string) => void; onmanage?: (action: 'rename' | 'move' | 'trash', file: DriveFile) => void; manageable?: boolean; sort?: string; dir?: string; onsort?: (field: string) => void; onmovedrop?: (ids: string[], folder: DriveFile) => void } = $props();
+  const DRAG = 'application/x-amaterasu-ids';
+  let dropTarget = $state('');
+  function dropped(event: DragEvent, folder: DriveFile) {
+    const raw = event.dataTransfer?.getData(DRAG); dropTarget = '';
+    if (!raw) return; event.preventDefault();
+    const ids = (JSON.parse(raw) as string[]).filter(id => id !== folder.id);
+    if (ids.length) onmovedrop?.(ids, folder);
+  }
   const showSize = $derived(appState.config?.display?.showSizes !== false), showDate = $derived(appState.config?.display?.showModified !== false);
 </script>
 <div class:files-grid={grid} class:files-list={!grid} class:can-manage={manageable} class:no-size={!showSize} class:no-date={!showDate}>
@@ -17,7 +25,12 @@
     {#each files as file (file.id)}
       {@const folder = file.mimeType === FOLDER_MIME}
       {@const href = itemUrl(file)}
-      <li class="row card file-row" class:is-selected={selected.includes(file.id)}>
+      <li class="row card file-row" class:is-selected={selected.includes(file.id)} class:drop-target={dropTarget === file.id} class:is-cut={cut.includes(file.id)} draggable={!!onmovedrop}
+        ondragstart={(e) => { if (!onmovedrop || !e.dataTransfer) return; e.dataTransfer.setData(DRAG, JSON.stringify(selected.includes(file.id) ? selected : [file.id])); e.dataTransfer.effectAllowed = 'move'; }}
+        ondragover={(e) => { if (folder && onmovedrop && e.dataTransfer?.types.includes(DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; dropTarget = file.id; } }}
+        ondragleave={(e) => { if (dropTarget === file.id && !e.currentTarget.contains(e.relatedTarget as Node)) dropTarget = ''; }}
+        ondragend={() => dropTarget = ''}
+        ondrop={(e) => { if (folder && onmovedrop) dropped(e, file); }}>
         {#if onselect}<Checkbox class="file-select" label={'Select ' + file.name} checked={selected.includes(file.id)} onchange={() => onselect?.(file.id)} />{:else}<span class="check-spacer"></span>{/if}
         <a class="file-identity" {href}><span class="tile file-tile">{#if grid && file.mimeType.startsWith('image/')}<img src={'/api/thumb/' + file.id} alt="" loading="lazy" onerror={(e) => (e.currentTarget as HTMLImageElement).style.display = 'none'} />{/if}<Icon name={fileIcon(file.mimeType, file.name)} size={grid ? 30 : 20} /></span><span class="row-main"><span class="row-title truncate" title={file.name}>{file.name}</span>{#if grid}<span class="row-note">{folder ? 'Folder' : showSize ? bytes(file.size) : ''}</span>{/if}</span></a>
         {#if showSize}<span class="file-size numeric">{folder ? bytes(file.folderSize) : bytes(file.size)}</span>{/if}{#if showDate}<time class="file-date numeric" datetime={file.modifiedTime}>{date(file.modifiedTime)}</time>{/if}

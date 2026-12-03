@@ -25,6 +25,8 @@ export function navigate(url: string) { history.pushState(null, '', url); syncLo
 /** Replaces the address without a history entry (redirects). */
 export function redirect(url: string) { history.replaceState(null, '', url); syncLocation(); }
 export function toggleTheme() { appState.scheme = appState.scheme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.scheme = appState.scheme; try { localStorage.setItem('amaterasu-scheme', appState.scheme); } catch { /* Theme still works without storage. */ } }
+/** Ctrl+X / Ctrl+C items waiting for Ctrl+V; kept while moving between folders. */
+export const clipboard = $state({ items: null as null | { mode: 'cut' | 'copy'; drive: number; path: string; folderId: string; ids: string[] } });
 export function toast(text: string, tone: 'success' | 'info' = 'success') { const id = Date.now() + Math.random(); appState.toasts.push({ id, text, tone }); setTimeout(() => { appState.toasts = appState.toasts.filter(t => t.id !== id); }, 5000); }
 let configRequest = 0, latestConfig: Promise<PublicConfig | undefined> = Promise.resolve(undefined);
 export function refreshConfig(): Promise<PublicConfig | undefined> {

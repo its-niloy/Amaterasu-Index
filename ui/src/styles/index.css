@@ -196,3 +196,7 @@ dialog .dialog-head { justify-content: space-between; }
 @media (pointer: coarse) { .segmented button { min-width: 2.75rem; min-height: 2.75rem; }.topbar-search .search-submit { min-width: 2.75rem; min-height: 2.75rem; }.row-actions .btn-icon { min-width: 2.75rem; min-height: 2.75rem; }.file-row { --select-width: 2.75rem; overflow: visible; }.file-select { min-width: 2.75rem; min-height: 2.75rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
 @media (forced-colors: active) { :focus-visible, .topbar-search:focus-within { outline: 2px solid Highlight !important; outline-offset: 2px; } }
+.folder-choice { display: flex; align-items: center; gap: var(--space-1); }
+.folder-option.is-selected { background: var(--hover); font-weight: 600; }
+.file-row.drop-target { outline: 2px dashed var(--text); outline-offset: -2px; }
+.file-row.is-cut { opacity: .5; }
