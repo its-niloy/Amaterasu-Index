@@ -78,7 +78,10 @@ export class DriveClient {
   async json<T>(endpoint: string, params: Record<string, string> = {}, init: RequestInit = {}): Promise<T> {
     const response = await this.request(endpoint, params, init);
     if (!response.ok) {
-      await response.body?.cancel();
+      // Google also reports its rate limits as 403, which callers must tell apart from a refusal.
+      const limited = response.status === 429 || (response.status === 403 && /rateLimitExceeded/i.test(await response.text()));
+      if (!response.bodyUsed) await response.body?.cancel();
+      if (limited) throw new HTTPException(429, { message: 'Google Drive is limiting requests. Wait a minute and try again.' });
       throw new HTTPException(response.status === 404 ? 404 : response.status === 403 ? 403 : 502, { message: response.status === 404 ? 'This item is no longer available.' : response.status === 403 ? 'Google Drive refused access. Check the account scope and folder permissions.' : `Google Drive could not complete the request (HTTP ${response.status}). Try again.` });
     }
     return response.json() as Promise<T>;
@@ -89,13 +92,13 @@ export class DriveClient {
     if (file.mimeType !== FOLDER_MIME || file.trashed) throw new HTTPException(503, { message: `“${this.drive.name}” must be an available Drive folder or shared drive.` });
     return file;
   }
-  async list(folderIds: string[], query = '', pageToken = '', orderBy = 'folder,name', pageSize = 50): Promise<DriveListResponse> {
+  async list(folderIds: string[], query = '', pageToken = '', orderBy = 'folder,name', pageSize = 50, fields = FILE_FIELDS): Promise<DriveListResponse> {
     const root = await this.root();
     const parents = folderIds.map(id => `'${quote(validId(id))}' in parents`).join(' or ');
     return this.json('/files', {
       includeItemsFromAllDrives: 'true', ...(root.driveId ? { corpora: 'drive', driveId: root.driveId } : { corpora: 'user' }),
       q: `(${parents}) and ${VISIBLE}${query ? ' and ' + query : ''}`,
-      fields: `nextPageToken,files(${FILE_FIELDS})`, pageSize: String(pageSize), orderBy, ...(pageToken ? { pageToken } : {})
+      fields: `nextPageToken,files(${fields})`, pageSize: String(pageSize), orderBy, ...(pageToken ? { pageToken } : {})
     });
   }
   /**

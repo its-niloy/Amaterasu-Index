@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { AppEnv, DriveAboutResponse, DriveFile, DriveListResponse } from '../types';
-import { FOLDER_MIME } from '../../shared/types';
+import { FOLDER_MIME, SCAN_FOLDERS, type ScanCursor, type ScanPage } from '../../shared/types';
+import { requireAdmin } from '../middleware/auth';
+import { seal, unseal } from '../services/seal';
 import { quote, validId, FILE_FIELDS, VISIBLE, type DriveClient } from '../services/drive-client';
 import { downloadLink } from '../services/links';
 import { settings } from '../settings';
@@ -197,5 +199,31 @@ drive.get('/links', async c => {
     } while (token);
   }
   return c.text(links.join('\n') + (links.length ? '\n' : ''), 200, { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(resolved.folder.name + '.txt') });
+});
+interface SealedCursor { drive: number; ids: string[]; pageToken?: string; expires: number }
+const SCAN = 'amaterasu-scan', SCAN_FIELDS = 'id,name,mimeType,parents,size,modifiedTime,capabilities(canDownload,canTrash)';
+/**
+ * One step of a storage scan: a single page of up to 1,000 items from up to 50 folders. The browser carries the
+ * folders still to read as sealed cursors, so it can never ask for a folder outside the index.
+ */
+drive.post('/scan', requireAdmin, async c => {
+  const client = c.get('drive'), body = await readJson<{ path?: unknown; folderId?: unknown; cursors?: unknown }>(c.req.raw);
+  let ids: string[], pageToken = '', root: ScanPage['root'];
+  if (body.cursors === undefined) {
+    const { folder, breadcrumbs, path } = await client.folderAt(body.path, body.folderId);
+    ids = [folder.id]; root = { id: folder.id, name: breadcrumbs.at(-1)!.name, path };
+  } else {
+    if (!Array.isArray(body.cursors) || !body.cursors.length || body.cursors.length > SCAN_FOLDERS || body.cursors.some(t => typeof t !== 'string')) throw new HTTPException(400, { message: 'Provide the cursors from the previous scan step.' });
+    const cursors = await Promise.all((body.cursors as string[]).map(token => unseal<SealedCursor>(c.env, SCAN, token))).catch(() => []);
+    if (!cursors.length || cursors.some(s => s.drive !== client.index || s.expires <= Date.now())) throw new HTTPException(410, { message: 'This scan expired. Scan again to start a new one.' });
+    ids = cursors.flatMap(s => s.ids); pageToken = cursors[0].pageToken || '';
+    // A Drive page token only continues the exact query it came from.
+    if (ids.length > SCAN_FOLDERS || (cursors.length > 1 && cursors.some(s => s.pageToken))) throw new HTTPException(400, { message: 'These scan steps cannot be combined.' });
+  }
+  const page = await client.list(ids, '', pageToken, 'folder', 1000, SCAN_FIELDS);
+  const cursor = async (folders: string[], token?: string): Promise<ScanCursor> => ({ token: await seal(c.env, SCAN, { drive: client.index, ids: folders, pageToken: token, expires: Date.now() + 86400_000 } satisfies SealedCursor), folders: folders.length, more: !!token });
+  const found = page.files.filter(f => f.mimeType === FOLDER_MIME).map(f => f.id), next = page.nextPageToken ? [cursor(ids, page.nextPageToken)] : [];
+  for (let i = 0; i < found.length; i += SCAN_FOLDERS) next.push(cursor(found.slice(i, i + SCAN_FOLDERS)));
+  return c.json({ root, files: page.files, next: await Promise.all(next) } satisfies ScanPage);
 });
 export default drive;

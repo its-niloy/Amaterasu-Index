@@ -111,7 +111,7 @@ The interface uses the **Amaterasu** design system: Mona Sans type, the Blackfla
 | **🔍 Search** | Live suggestions as you type · filters like `type:video` and `size:>100MB` · subfolder search · optional search across every drive at once |
 | **👀 Previews** | Video and audio players · images · PDFs · text and Markdown (active HTML disabled) · Google Docs, Sheets and Slides as Office or PDF downloads |
 | **📥 Downloads** | Streamed through the Worker · resumable (range requests) · multi-select download · optional separate download domain with expiring signed links · video or audio downloads can be turned off |
-| **📤 Admin tools** | Resumable chunked uploads · create folders · rename · move · trash (restorable from Google Drive for 30 days) · works only with full Drive access |
+| **📤 Admin tools** | Resumable chunked uploads · create folders · rename · move · trash (restorable from Google Drive for 30 days) · works only with full Drive access · **Storage map** of what takes up space (read-only indexes too) |
 | **👥 Access** | Public or private · any number of visitor accounts · Google sign-in for emails or `@domains` · Google accounts as admins · session length from 8 hours to 90 days |
 | **🎨 Look** | Dark, light or match-device default · seven accent tints · hide sizes, dates or storage · show a folder's `README.md` · custom footer and "Request access" link |
 | **☁ Deployment** | One paste-in `worker.js` from the generator · or Wrangler · or GitHub Actions on every push · no database, no server |
@@ -426,6 +426,17 @@ Tick files in list or grid view and a toolbar appears: download them all, copy s
 
 Sign in, open a folder, then **Upload files**. Uploads run two at a time, survive network hiccups, and can be paused or cancelled. Keep the tab open until they finish. If it closes or reloads, add the same files to the same folder within six days and they continue from where Drive left off.
 
+### 🗺 Storage map (admins)
+
+Open **Storage map** in the sidebar to see what takes up space, like WizTree for your Drive. The scan starts by itself: folders and files are listed biggest first on top, and drawn below as boxes sized by storage. To map just one folder, open it in **Files** and use the map button next to **Refresh**.
+
+- **Click** a box or a row to select it, then preview, download, copy its link, open its folder or move it to trash.
+- **Double-click** a folder to zoom in, and use the back arrow to zoom out.
+- Pick a **file type** to highlight it, or switch to **Largest files** for the top 100.
+- **Stop** a long scan at any time and **Continue** later. The result stays until you reload or sign out; **Scan again** picks up changes made elsewhere.
+
+Trash is the only way to delete here, and space is freed once Google Drive's trash is emptied. The map needs a tablet or computer, so phones don't show it.
+
 ---
 
 <a id="security--privacy"></a>
@@ -457,6 +468,7 @@ Sign in, open a folder, then **Upload files**. Uploads run two at a time, surviv
 - **Caching:** listings and path lookups are cached in memory for 30 seconds. Any change you make clears them at once. Other Worker instances may keep their own copy until it expires.
 - **Request budget:** each request makes at most 48 calls to Google, including token refreshes and retries. That keeps the Workers Free plan's limits comfortable.
 - **Folder sizes:** totals read up to 40 pages of results (50 folders per query). Very large folders show a dash instead of a guess.
+- **Storage map:** each scan step is one request that reads up to 1,000 items, four at a time, so a drive with 100,000 files takes at least 100 requests. If Google limits requests, the scan waits and retries. Shortcuts, Forms and Sites are left out, as everywhere else, and so are files in the trash, so the total can be lower than Google's storage figure.
 - **Search scope:** subfolder search is bounded; an overly large scope asks you to open a narrower folder. Drive can't filter by size itself, so size filters apply page by page. Use **Load more results** if a page comes back empty.
 - **Bulk actions:** the server accepts 12 items per request; the browser sends bigger selections in batches and reports each item's result.
 - **Uploads:** chunks grow 16 → 32 → 64 → 95 MiB (95 MiB = 99,614,720 bytes, under a 100 MB request cap). Each chunk streams straight through with one outbound request. A file stops retrying after five failed attempts.
@@ -486,7 +498,7 @@ npm run dev                        # http://127.0.0.1:5173 (proxies the API)
 | Command | What it checks |
 |---|---|
 | `npm run check` | Svelte and TypeScript |
-| `npm test` | API, auth, caching, uploads, drives, sign-in and option tests |
+| `npm test` | API, auth, caching, uploads, drives, sign-in, option and storage map tests |
 | `npx wrangler deploy --dry-run` | That the Worker bundles and its bindings are valid |
 | `cd generator && npm test` | The single-file Worker the generator produces |
 

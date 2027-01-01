@@ -119,6 +119,10 @@ The brand is ink on paper in light theme and paper on ink in dark theme. Brand k
 
 Success, warning, danger and information each have a foreground and soft background pair. They communicate operation results, quota warnings and actionable failures. They are not brand accents.
 
+### Storage map
+
+The map-video, map-image and map-audio hues and the map-archive and map-other greys identify file types on the storage map only. This is the one place where hue means a category, checked for colour-blind separation in both themes. Names, sizes and the file-type list always repeat the meaning in words. Don't use these tokens elsewhere.
+
 **The Semantic Color Rule.** Use the semantic CSS properties in pages. Hue is reserved for success, warning, danger and information, always accompanied by words.
 
 **The Inverted Region Rule.** Keep the sidebar in data-scheme="dark" in both themes. Use data-scheme to re-resolve a subtree palette rather than manually choosing contrasting colors.

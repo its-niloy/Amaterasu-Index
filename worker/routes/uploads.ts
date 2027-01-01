@@ -1,27 +1,18 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { AppEnv, Env } from '../types';
-import { requireAdmin, base64url, unbase64url } from '../middleware/auth';
+import { requireAdmin } from '../middleware/auth';
+import { seal, unseal } from '../services/seal';
 import { cleanName, readJson } from '../services/drive-client';
 import { START_CHUNK, MAX_CHUNK, CHUNK_UNIT, type DriveFile } from '../../shared/types';
 const uploads = new Hono<AppEnv>();
 uploads.use('*', requireAdmin);
 interface SealedSession { url: string; total: number; parent: string; expires: number }
-async function key(env: Env) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(['amaterasu-upload', env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET, env.GOOGLE_REFRESH_TOKEN, env.GOOGLE_SERVICE_ACCOUNT || '', env.DRIVE_ID, env.DRIVES || ''].join('\0')));
-  return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt']);
-}
-async function seal(env: Env, session: SealedSession) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(env), new TextEncoder().encode(JSON.stringify(session))));
-  const bytes = new Uint8Array(iv.length + cipher.length); bytes.set(iv); bytes.set(cipher, iv.length); return base64url(bytes);
-}
+const SEAL = 'amaterasu-upload';
 async function open(env: Env, token: string | undefined): Promise<SealedSession> {
   try {
     if (!token || token.length > 8192) throw new Error();
-    const bytes = unbase64url(token);
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, await key(env), bytes.slice(12));
-    const session = JSON.parse(new TextDecoder().decode(plain)) as SealedSession;
+    const session = await unseal<SealedSession>(env, SEAL, token);
     const url = new URL(session.url);
     if (session.expires <= Date.now() || url.origin !== 'https://www.googleapis.com' || !url.pathname.startsWith('/upload/drive/v3/files')) throw new Error();
     return session;
@@ -40,7 +31,7 @@ uploads.post('/session', async c => {
   if (!response.ok) throw new HTTPException(response.status === 403 ? 403 : 502, { message: 'Google Drive could not start this upload. Check write scope and folder permissions.' });
   const location = response.headers.get('Location');
   if (!location || new URL(location).origin !== 'https://www.googleapis.com') throw new HTTPException(502, { message: 'Drive did not return a valid upload session.' });
-  return c.json({ token: await seal(c.env, { url: location, total: size, parent: folder.id, expires: Date.now() + 7 * 86400_000 }), total: size, chunkSize: START_CHUNK, maxChunk: MAX_CHUNK });
+  return c.json({ token: await seal(c.env, SEAL, { url: location, total: size, parent: folder.id, expires: Date.now() + 7 * 86400_000 } satisfies SealedSession), total: size, chunkSize: START_CHUNK, maxChunk: MAX_CHUNK });
 });
 async function relay(response: Response, session: SealedSession, invalidate: () => void) {
   if (response.status === 308) {

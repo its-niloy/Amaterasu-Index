@@ -5,6 +5,7 @@
   import BrowserPage from './pages/BrowserPage.svelte';
   import SearchPage from './pages/SearchPage.svelte';
   import UploadPage from './pages/UploadPage.svelte';
+  import StoragePage from './pages/StoragePage.svelte';
   import PreviewPage from './pages/PreviewPage.svelte';
   import LoginPage from './pages/LoginPage.svelte';
   import DrivesPage from './pages/DrivesPage.svelte';
@@ -69,6 +70,7 @@
   {:else if location_}<EmptyState title="Page not found" description="This address doesn’t point to a page in your index."><a class="btn btn-primary" href="/0:/">Browse files</a></EmptyState>
   {:else if route === '/'}{#if appState.config?.multiDrive}<DrivesPage />{:else}<div class="loading-state" role="status"><span class="spinner"></span>Opening your files…</div>{/if}
   {:else if route === '/uploads'}<UploadPage />
+  {:else if route === '/storage'}<StoragePage />
   {:else if route === '/login'}<LoginPage />
   {:else if route.startsWith('/open/') || route.startsWith('/preview/') || route === '/fallback' || route === '/search'}<EmptyState title={openError ? 'Could not open this item' : 'Opening item…'} description={openError || 'Finding where it is in this index.'} />
   {:else}<EmptyState title="Page not found" description="This address doesn’t point to a page in your index."><a class="btn btn-primary" href="/">Browse files</a></EmptyState>{/if}
