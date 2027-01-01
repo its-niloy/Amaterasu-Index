@@ -1,4 +1,4 @@
-import type { DriveFile, DriveAboutResponse, Listing, PublicConfig, DriveListResponse, MutationResult, UploadSession, Breadcrumb } from '../../../shared/types';
+import type { DriveFile, DriveAboutResponse, Listing, PublicConfig, DriveListResponse, MutationResult, UploadSession, Breadcrumb, ScanPage } from '../../../shared/types';
 const FOLDER = 'application/vnd.google-apps.folder';
 export class ApiError extends Error { constructor(message: string, readonly status: number, readonly passwordRequired = false) { super(message); } }
 export async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -57,6 +57,7 @@ export const api = {
     }
     return results;
   },
+  scan: (body: { path: string; folderId: string } | { cursors: string[] }, drive: number, signal: AbortSignal) => json<ScanPage>('/api/scan?' + withDrive({}, drive), body, 'POST', signal),
   uploadSession: (file: File, path: string, signal: AbortSignal, drive = activeDrive) => json<UploadSession>('/api/uploads/session?' + withDrive({}, drive), { name: file.name, size: file.size, type: file.type, path, folderId: folderHints.get(drive + ':' + path) || '' }, 'POST', signal)
 };
 

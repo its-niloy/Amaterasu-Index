@@ -1,0 +1,81 @@
+/* Storage map: file list on top, boxes below. Composition only; colours live in tokens.css. */
+.storage { gap: var(--space-5); }
+/* One instrument: list, selection bar, map. It fills the window so both halves stay in view. */
+.storage-panel { display: grid; grid-template-rows: minmax(0, 11fr) auto minmax(0, 12fr); padding: 0; overflow: hidden; height: max(38rem, calc(100svh - 11.5rem)); }
+.storage-top { display: grid; grid-template-columns: minmax(0, 1fr) clamp(16.5rem, 24%, 19rem); min-height: 0; }
+.storage-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.storage-pane + .storage-pane { border-left: 1px solid var(--line); }
+.storage-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 3.5rem; padding: var(--space-2) var(--space-3); }
+.storage-head h2 { font-size: 1rem; letter-spacing: -.01em; padding-left: var(--space-1); }
+.storage-status { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-small); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.storage-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.tree:focus-visible { box-shadow: none; }
+.tree:focus-visible .is-active { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
+
+.tree-row { display: grid; grid-template-columns: minmax(10rem, 1fr) 8rem 5rem 3.5rem 6.5rem; align-items: center; gap: var(--space-3); height: var(--row); padding: 0 var(--space-4) 0 var(--space-3); font-size: var(--text-small); font-variant-numeric: tabular-nums; color: var(--text-secondary); cursor: default; }
+.tree-row > :nth-child(n + 3) { text-align: right; white-space: nowrap; }
+.flat .tree-row { grid-template-columns: minmax(9rem, 1.5fr) 7.5rem 5rem minmax(5rem, 1fr) 6.5rem; }
+.flat .tree-row > :nth-child(4) { text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.tree-head { position: sticky; top: 0; z-index: 2; background: var(--surface-raised); border-block: 1px solid var(--line); color: var(--text-muted); font-size: var(--text-xs); font-weight: 560; }
+.tree-row:not(.tree-head):hover { background: var(--hover); }
+.tree-row[aria-selected="true"] { background: var(--selected); color: var(--text); }
+.tree-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding-left: calc(var(--d) * 1.125rem); color: var(--text); font-weight: 480; }
+.tree-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-name svg { flex-shrink: 0; color: var(--text-muted); }
+.twist { display: grid; place-items: center; flex-shrink: 0; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-xs); cursor: pointer; }
+.twist:hover { background: var(--accent-soft); }
+.twist svg { transition: transform var(--transition-fast); }
+[aria-expanded="true"] .twist svg { transform: rotate(90deg); }
+.kind { display: grid; place-items: center; width: 1rem; flex-shrink: 0; }
+.share { display: grid; grid-template-columns: minmax(0, 1fr) 2.9rem; align-items: center; gap: var(--space-2); text-align: right; }
+.share i { height: .375rem; border-radius: 99px; background: var(--accent-soft); overflow: hidden; }
+.share i::before { content: ""; display: block; height: 100%; width: var(--w); background: var(--text-muted); border-radius: inherit; }
+[aria-selected="true"] .share i::before { background: var(--text); }
+
+.swatch { width: .75rem; height: .75rem; border-radius: .2rem; flex-shrink: 0; background: var(--c); box-shadow: inset 0 0 0 1px light-dark(oklch(0 0 0 / .14), oklch(1 0 0 / .14)); }
+.types { list-style: none; margin: 0; padding: 0 var(--space-2) var(--space-2); }
+.types button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 3rem; gap: var(--space-3); align-items: center; width: 100%; min-height: var(--row); padding: 0 var(--space-2); text-align: left; background: transparent; border-color: transparent; box-shadow: none; border-radius: var(--radius-sm); font-size: var(--text-small); font-weight: 480; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.types button:hover { background: var(--hover); }
+.types button[aria-pressed="true"] { background: var(--selected); color: var(--text); }
+.types b { font-weight: 540; color: var(--text); margin-right: var(--space-2); }
+.types-more { padding: var(--space-2) var(--space-4) var(--space-4); }
+.types em { font-style: normal; color: var(--text-muted); text-align: right; }
+
+.pick-bar { display: flex; align-items: center; gap: var(--space-4); min-height: 3.75rem; padding: var(--space-2) var(--space-3); border-block: 1px solid var(--line); background: var(--surface-raised); }
+.pick-where { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; }
+.trail { display: flex; align-items: center; min-width: 0; overflow: hidden; }
+.trail button { background: transparent; border-color: transparent; box-shadow: none; padding: 0 var(--space-2); min-height: 2.25rem; font-size: var(--text-small); font-weight: 480; color: var(--text-secondary); min-width: 2.25rem; flex-shrink: 3; }
+.trail button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trail button:hover { background: var(--hover); color: var(--text); }
+.trail button:last-child { color: var(--text); font-weight: 580; flex-shrink: 1; }
+.trail svg { flex-shrink: 0; color: var(--text-muted); }
+.pick-size { font-size: var(--text-small); color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pick-actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
+.pick-actions :is(button, a) { white-space: nowrap; padding-inline: var(--space-3); font-size: var(--text-small); }
+
+.map-stage { position: relative; min-height: 0; padding: var(--space-2); background: var(--surface-sunken); }
+.map-stage canvas { display: block; width: 100%; height: 100%; border-radius: var(--radius-sm); cursor: pointer; touch-action: manipulation; }
+.map-stage canvas:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.map-tip { position: absolute; z-index: 5; pointer-events: none; max-width: 19rem; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-float); box-shadow: var(--shadow-float); font-size: var(--text-xs); color: var(--text-muted); line-height: 1.45; }
+.map-tip strong { display: block; color: var(--text); font-size: var(--text-small); font-weight: 540; overflow-wrap: anywhere; }
+.map-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.map-notice { align-items: center; }
+.map-notice > span { flex: 1; }
+
+@media (max-width: 80rem) { .pick-actions .btn-quiet { width: var(--control-height); padding: 0; justify-content: center; }.pick-actions .btn-quiet span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (max-width: 64rem) {
+  .storage-panel { display: block; height: auto; }
+  .storage-top { grid-template-columns: minmax(0, 1fr); }
+  .storage-pane:first-child { height: 24rem; }
+  .storage-pane + .storage-pane { border-left: 0; border-top: 1px solid var(--line); }
+  /* File types become one swipeable row, next to the map they filter. */
+  .storage-pane + .storage-pane .storage-head { display: none; }
+  .types { display: flex; gap: var(--space-1); padding: var(--space-2); width: max-content; }
+  .types button { display: flex; gap: var(--space-2); }
+  .types em { display: none; }
+  .map-stage { height: 26rem; }
+  .tree-row { grid-template-columns: minmax(8rem, 1fr) 8rem 5rem 3.5rem; }
+  .flat .tree-row { grid-template-columns: minmax(9rem, 1.5fr) 8rem 5rem minmax(5rem, 1fr); }
+  .tree-row > :nth-child(5) { display: none; }
+}
+@media (pointer: coarse) { .twist { width: 2.25rem; height: 2.75rem; } .trail button, .pick-actions :is(button, a) { min-height: 2.75rem; min-width: 2.75rem; } }

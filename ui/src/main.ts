@@ -6,5 +6,6 @@ import './styles/components.css';
 import './styles/shell.css';
 import './styles/index.css';
 import './styles/options.css';
+import './styles/storage.css';
 import App from './App.svelte';
 mount(App, { target: document.getElementById('app')! });

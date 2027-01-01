@@ -38,4 +38,9 @@ export interface PublicConfig {
 }
 export interface UploadSession { token: string; chunkSize: number; maxChunk: number; total: number }
 export interface UploadProgress { done: boolean; committed: number; file?: DriveFile }
+/** Most folders one Drive query covers in a storage scan. */
+export const SCAN_FOLDERS = 50;
+/** Folders a storage scan still has to read. `more`: the rest of a page that was already started. */
+export interface ScanCursor { token: string; folders: number; more: boolean }
+export interface ScanPage { root?: { id: string; name: string; path: string }; files: DriveFile[]; next: ScanCursor[] }
 export interface MutationResult { id: string; ok: boolean; error?: string; status?: number }

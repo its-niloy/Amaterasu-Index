@@ -108,6 +108,17 @@
   --cat-completed: light-dark(oklch(0.56 0.13 152), oklch(0.78 0.15 152));
   --cat-cancelled: light-dark(oklch(0.6 0.12 25), oklch(0.7 0.13 22));
 
+  /* Storage map file types: the one place hue means a category. Every pair
+     was checked for colour-blind separation in both themes. */
+  --map-video: light-dark(#3f74c9, #4f86d6);
+  --map-image: light-dark(#d07a45, #c8693a);
+  --map-audio: light-dark(#1f9a86, #1a9a86);
+  --map-archive: light-dark(#a9a9a9, #a3a3a3);
+  --map-other: light-dark(#cfcfcf, #4a4a4a);
+  --map-folder: light-dark(oklch(0.9 0 0), oklch(0.2 0 0));
+  --map-folder-alt: light-dark(oklch(0.95 0 0), oklch(0.25 0 0));
+  --map-dimmed: light-dark(oklch(0.87 0 0), oklch(0.28 0 0));
+
   /* ── Scrims and shadows ──────────────────────────────────────── */
   --drawer-scrim: light-dark(
     oklch(0.25 0.03 var(--brand-hue) / 0.32),

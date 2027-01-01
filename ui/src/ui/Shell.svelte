@@ -9,6 +9,7 @@
   import { appState, toggleTheme, endSession, toast } from '../lib/stores.svelte';
   import { message, browseUrl, crumbUrl, searchUrl, parseLocation } from '../lib/api';
   import { bytes } from '../lib/format';
+  import { phone } from '../lib/phone';
   import { uploadQueue } from '../lib/uploads.svelte';
   let { children }: { children: Snippet } = $props();
   let signingOut = $state(false), sessionError = $state('');
@@ -23,6 +24,7 @@
     { label: 'Files', href: browseUrl(appState.currentPath), icon: 'folder', current: !!gdi && !gdi.command },
     { label: 'Search', href: searchUrl(''), icon: 'search', current: gdi?.command === 'search' },
     ...(appState.config?.admin && !appState.config.readOnly ? [{ label: 'Uploads', href: '/uploads?' + new URLSearchParams({ drive: String(appState.drive), path: appState.currentPath }), icon: 'upload' as const, current: route === '/uploads' }] : []),
+    ...(appState.config?.admin && !phone.current ? [{ label: 'Storage map', href: '/storage?drive=' + appState.drive, icon: 'storage' as const, current: route === '/storage' }] : []),
     ...(appState.config?.adminEnabled || appState.config?.viewer ? [{ label: appState.config?.admin ? 'Admin session' : appState.config?.viewer ? 'Account' : 'Admin sign in', href: '/login', icon: 'shield' as const, current: route === '/login' }] : [])
   ]);
   const viewerName = $derived(appState.config?.viewer?.replace(/^google:/, '') || '');
@@ -30,7 +32,7 @@
   const used = $derived(Number(quota?.usage || 0));
   const limit = $derived(quota?.limit ? Number(quota.limit) : null);
   const quotaPercent = $derived(limit ? used / limit * 100 : 0);
-  const place = $derived(gdi?.command === 'search' ? 'Search' : route === '/uploads' ? 'Uploads' : route === '/login' ? 'Administrator' : gdi && !gdi.path.endsWith('/') ? 'Preview' : route === '/' ? (appState.config?.rootLabel || 'All drives') : 'Files');
+  const place = $derived(gdi?.command === 'search' ? 'Search' : route === '/uploads' ? 'Uploads' : route === '/storage' ? 'Storage map' : route === '/login' ? 'Administrator' : gdi && !gdi.path.endsWith('/') ? 'Preview' : route === '/' ? (appState.config?.rootLabel || 'All drives') : 'Files');
 </script>
 <a class="skip-link" href="#main">Skip to content</a>
 <div class="shell">
