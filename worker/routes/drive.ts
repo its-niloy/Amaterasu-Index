@@ -220,9 +220,9 @@ const myDriveFolders = (client: DriveClient, root: DriveFile) => client.cache.re
   const inside = new Set([root.id]); for (const id of inside) for (const child of children.get(id) || []) inside.add(child);
   return { ids: [...inside], complete };
 }, STABLE_TTL);
-async function findInDrive(client: DriveClient, query: string, pageToken: string, pageSize: number, orderBy: string): Promise<DriveListResponse> {
-  const root = await client.root(), where = `${VISIBLE} and ${query}`;
-  const common = { fields: `nextPageToken,files(${FILE_FIELDS})`, pageSize: String(pageSize), ...(orderBy ? { orderBy } : {}), ...(pageToken ? { pageToken } : {}) };
+async function findInDrive(client: DriveClient, query: string, pageToken: string, pageSize: number, orderBy: string, among = VISIBLE, fileFields = FILE_FIELDS): Promise<DriveListResponse> {
+  const root = await client.root(), where = query ? `${among} and ${query}` : among;
+  const common = { fields: `nextPageToken,files(${fileFields})`, pageSize: String(pageSize), ...(orderBy ? { orderBy } : {}), ...(pageToken ? { pageToken } : {}) };
   if (root.driveId && root.driveId === root.id) return client.json('/files', { corpora: 'drive', driveId: root.id, includeItemsFromAllDrives: 'true', q: where, ...common });
   // My Drive itself. A folder that was shared with this account also has no parents, so it only counts when it is the account's own root.
   if (!root.driveId && (client.drive.id === 'root' || root.id === (await client.file('root')).id)) {
@@ -236,7 +236,7 @@ async function findInDrive(client: DriveClient, query: string, pageToken: string
     const batch = folders.slice(offset, offset + 50); offset += batch.length;
     for (const sub of (await client.list(batch, `mimeType = '${FOLDER_MIME}'`, '', 'name', 1000)).files) if (!folders.includes(sub.id)) folders.push(sub.id);
   }
-  const page = await client.list(folders.slice(0, 100), query, pageToken, orderBy, pageSize);
+  const page = await client.list(folders.slice(0, 100), query, pageToken, orderBy, pageSize, fileFields, among);
   return offset < folders.length || folders.length > 100 ? { ...page, incomplete: true } : page;
 }
 /** Whole-index search: the first page of every configured drive. */
@@ -265,6 +265,19 @@ drive.get('/recent', async c => {
   page.files = await hideLocked(c, client, page.files, await openedRoot(c, client));
   for (const file of page.files) file.drive = client.index;
   await decorate(c, page.files);
+  return c.json(page);
+});
+// What was deleted from a drive. Never cached, because people also delete in Google Drive itself.
+drive.get('/trash', requireAdmin, async c => {
+  const client = c.get('drive'); let page: DriveListResponse = { files: [], nextPageToken: c.req.query('pageToken') || '' };
+  // Everything inside a deleted folder is listed too. A page can hold nothing else, so it reads on until something shows.
+  do {
+    page = await findInDrive(client, '', page.nextPageToken || '', 100, 'modifiedTime desc', "trashed = true and name != '.password'", FILE_FIELDS + ',explicitlyTrashed');
+    page.files = page.files.filter(file => file.explicitlyTrashed !== false);
+  } while (!page.files.length && page.nextPageToken && client.remaining() > 24);
+  // Where each item was. shortcut: looks up 20 folders a page; items from others show without their place.
+  const places = new Map(await Promise.all([...new Set(page.files.map(file => file.parents?.[0] || ''))].filter(Boolean).slice(0, 20).map(async id => [id, await client.contained(id).then(at => at.path, () => '')] as const)));
+  for (const file of page.files) { file.path = places.get(file.parents?.[0] || '') || undefined; file.drive = client.index; }
   return c.json(page);
 });
 drive.get('/quota', async c => {

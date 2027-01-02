@@ -88,20 +88,22 @@ manage.patch('/move', async c => {
 });
 manage.post('/trash', async c => { const results = await batch(c, 'trash'); return c.json({ results }, results.some(r => !r.ok) ? 207 : 200); });
 // Undo for trash. Only items trashed out of the folder the page is showing come back, so an ID can't restore anything else.
+// The Trash page sends an empty path, and then the item's folder must be inside this index.
 manage.post('/restore', async c => {
   const client = c.get('drive'), body = await readJson<Body>(c.req.raw);
   if (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 12) throw new HTTPException(400, { message: 'Send between 1 and 12 IDs per request.' });
-  const { folder } = await client.folderAt(body.path, body.folderId), changed: DriveFile[] = [];
+  const folder = body.path === '' ? null : (await client.folderAt(body.path, body.folderId)).folder, changed: DriveFile[] = [];
   const results: MutationResult[] = await Promise.all([...new Set(body.ids.map(validId))].map(async id => {
     try {
       // Read fresh: a cached copy may still say it isn't in the trash.
       const file = await client.json<DriveFile>(`/files/${id}`, { fields: 'id,name,parents,trashed' });
-      if (!file.parents?.includes(folder.id)) throw new HTTPException(404, { message: 'This item is no longer in the selected folder.' });
+      if (!folder) await client.contained(file.parents?.[0] || '');
+      else if (!file.parents?.includes(folder.id)) throw new HTTPException(404, { message: 'This item is no longer in the selected folder.' });
       if (file.trashed) { await client.json(`/files/${id}`, { fields: 'id' }, { method: 'PATCH', body: JSON.stringify({ trashed: false }) }); changed.push(file); }
       return { id, ok: true };
     } catch (error) { return failed(client, id, error); }
   }));
-  client.invalidateFolder(folder.id); record(c, 'restore', changed);
+  client.invalidatePath('/'); record(c, 'restore', changed);
   return c.json({ results }, results.some(r => !r.ok) ? 207 : 200);
 });
 manage.post('/copy', async c => { const results = await batch(c, 'copy'); return c.json({ results }, results.some(r => !r.ok) ? 207 : 200); });

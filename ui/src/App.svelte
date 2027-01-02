@@ -11,6 +11,7 @@
   import DrivesPage from './pages/DrivesPage.svelte';
   import FavouritesPage from './pages/FavouritesPage.svelte';
   import RecentPage from './pages/RecentPage.svelte';
+  import TrashPage from './pages/TrashPage.svelte';
   import SharePage from './pages/SharePage.svelte';
   import ActivityPage from './pages/ActivityPage.svelte';
   import PlayerHost from './ui/PlayerHost.svelte';
@@ -85,6 +86,7 @@
   {:else if route === '/storage'}<StoragePage />
   {:else if route === '/favourites'}<FavouritesPage />
   {:else if route === '/recent'}<RecentPage />
+  {:else if route === '/trash'}<TrashPage />
   {:else if route === '/activity'}<ActivityPage />
   {:else if route === '/login'}<LoginPage />
   {:else if route.startsWith('/open/') || route.startsWith('/preview/') || route === '/fallback' || route === '/search'}<EmptyState title={openError ? 'Could not open this item' : 'Opening item…'} description={openError || 'Finding where it is in this index.'} />

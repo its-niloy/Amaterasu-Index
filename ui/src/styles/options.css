@@ -84,4 +84,4 @@
 body:has(.mini-player.away) .page { padding-bottom: 16rem; }
 body:has(.mini-player.away) .toast-region { bottom: calc(max(var(--space-5), env(safe-area-inset-bottom)) + 16rem); }
 body:has(.mini-player.away.audio) .toast-region { bottom: calc(max(var(--space-5), env(safe-area-inset-bottom)) + 9rem); }
-@media (pointer: coarse) { .column-sort { min-height: 2.75rem; } .file-columns { padding-block: 0; } }
+@media (pointer: coarse) { .column-sort { min-height: 2.75rem; } .file-columns:has(.column-sort) { padding-block: 0; } }

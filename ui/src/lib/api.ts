@@ -43,6 +43,8 @@ export const api = {
   search: (q: string, options: Record<string, string> = {}, signal?: AbortSignal) => request<DriveListResponse>('/api/search?' + withDrive({ q, ...options }), { signal }),
   activity: (kind: string, before = 0, signal?: AbortSignal) => request<ActivityPage>('/api/activity?' + new URLSearchParams({ kind, before: String(before) }), { signal }),
   recent: (pageToken = '', signal?: AbortSignal) => request<DriveListResponse>('/api/recent?' + withDrive(pageToken ? { pageToken } : {}), { signal }),
+  /** Restoring from here sends no folder: the server finds where each item was. */
+  trash: (pageToken = '', signal?: AbortSignal) => request<DriveListResponse>('/api/trash?' + withDrive(pageToken ? { pageToken } : {}), { signal }),
   share: (id: string, expires: number, password: string) => json<{ token: string; expires: number }>('/api/share', { id, expires, ...(password ? { password } : {}) }),
   shared: (token: string, signal?: AbortSignal) => request<SharedItem>('/api/share/' + encodeURIComponent(token), { signal }),
   sharedFiles: (token: string, id = '', pageToken = '', signal?: AbortSignal) => request<SharedListing>(`/api/share/${encodeURIComponent(token)}/files` + query({ id, pageToken }), { signal }),

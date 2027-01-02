@@ -308,7 +308,7 @@
 {#if asking}
   <Modal title="Move to trash" onclose={() => { if (!saving) asking = null; }}>
     {#if asking.kids}<p>“{asking.file.name}” and everything in it will move to Google Drive’s trash: <strong>{partial ? 'at least ' : ''}{files(asking.files)}, {bytes(asking.size)}</strong>.</p>{:else}<p>“{asking.file.name}” (<strong>{bytes(asking.size)}</strong>) will move to Google Drive’s trash.</p>{/if}
-    <p class="small muted">You can undo this right after, or restore it from Google Drive for 30 days. The space is freed when the trash is emptied.</p>
+    <p class="small muted">You can undo this right after, or restore it from Trash in the menu for 30 days. The space is freed when the trash is emptied.</p>
     {#if trashError}<p class="feedback" data-tone="danger" role="alert">{trashError}</p>{/if}
     {#snippet actions()}<button class="btn-quiet" type="button" disabled={saving} onclick={() => asking = null}>Cancel</button><button class="btn-danger" type="button" disabled={saving} onclick={trash}>{saving ? 'Moving…' : 'Move to trash'}</button>{/snippet}
   </Modal>

@@ -13,6 +13,8 @@ export interface DriveFile {
   createdTime?: string;
   md5Checksum?: string;
   trashed?: boolean;
+  /** False for an item that is only in the trash because its folder is. */
+  explicitlyTrashed?: boolean;
   driveId?: string;
   thumbnailLink?: string;
   /** Signed link on the separate download domain, when one is configured. */

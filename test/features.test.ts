@@ -51,6 +51,19 @@ test('restore undoes trash in the same folder only', async t => {
   assert.deepEqual(names(await (await app.request(SITE + '/api/files?path=/Projects/', {}, fake.env)).json()), ['notes.md']);
 });
 
+test('the trash page lists what was deleted inside this index, and restores only that', async t => {
+  const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
+  const headers = await admin(fake), item = (id: string, parent: string, extra = {}) => fake.files.push({ id, name: id, mimeType: 'text/plain', parents: [parent], trashed: true, ...extra });
+  item('gone', 'folder-a'); item('gone-folder', 'root-id', { mimeType: FOLDER_MIME }); item('inner', 'gone-folder', { explicitlyTrashed: false }); item('foreign', 'outside-root');
+  const list = async () => await (await app.request(SITE + '/api/trash', { headers }, fake.env)).json() as any, restore = (ids: string[]) => app.request(SITE + '/api/manage/restore', post({ path: '', ids }, headers), fake.env);
+  assert.equal((await app.request(SITE + '/api/trash', {}, fake.env)).status, 401);
+  assert.deepEqual((await list()).files.map((f: DriveFile) => [f.name, f.path]), [['gone', '/Projects/'], ['gone-folder', '/']]);
+  assert.equal((await restore(['inner', 'foreign'])).status, 207);
+  assert.ok(['inner', 'foreign'].every(id => fake.files.find(f => f.id === id)!.trashed));
+  assert.equal((await restore(['gone', 'gone-folder'])).status, 200);
+  assert.deepEqual(names(await list()), []); assert.equal(fake.files.find(f => f.id === 'gone')!.trashed, false);
+});
+
 test('search looks inside documents, filters by date and sorts', async t => {
   const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher); fake.texts['file-a'] = 'the quarterly budget';
   fake.files.push({ id: 'new', name: 'new plan', mimeType: 'text/plain', parents: ['folder-a'], size: '50', modifiedTime: '2026-06-01T00:00:00Z', createdTime: '2026-01-01T00:00:00Z' }, { id: 'old', name: 'old plan', mimeType: 'text/plain', parents: ['folder-a'], size: '90', modifiedTime: '2024-06-01T00:00:00Z', createdTime: '2026-12-01T00:00:00Z' });

@@ -111,7 +111,7 @@ The interface uses the **Amaterasu** design system: Mona Sans type, the Blackfla
 | **🔍 Search** | Live suggestions as you type · filters like `type:video`, `size:>100MB` and `after:2026-01` · search inside documents · date filter and sorting · past searches · subfolder search · optional search across every drive at once |
 | **👀 Previews** | Video and audio players that keep playing while you browse · Word, Excel and PowerPoint, drawn in the browser · images · PDFs · text and Markdown (active HTML disabled) · Google Docs, Sheets and Slides as Office or PDF downloads |
 | **📥 Downloads** | Streamed through the Worker · resumable (range requests) · multi-select download · optional separate download domain with expiring signed links · video or audio downloads can be turned off |
-| **📤 Admin tools** | Resumable chunked uploads · upload from a link · guest links with an end date and password · **Activity history** of sign-ins, downloads and changes (needs a free D1 database) · create folders · rename · move · trash with **Undo** (restorable from Google Drive for 30 days) · works only with full Drive access · **Storage map** of what takes up space (read-only indexes too) |
+| **📤 Admin tools** | Resumable chunked uploads · upload from a link · guest links with an end date and password · **Activity history** of sign-ins, downloads and changes (needs a free D1 database) · create folders · rename · move · trash with **Undo** and a **Trash** page to restore from for 30 days · works only with full Drive access · **Storage map** of what takes up space (read-only indexes too) |
 | **👥 Access** | Public or private · any number of visitor accounts · Google sign-in for emails or `@domains` · Google accounts as admins · session length from 8 hours to 90 days · optional read-only WebDAV for TVs, VLC and Kodi |
 | **🎨 Look** | Dark, light or match-device default · seven accent tints · hide sizes, dates or storage · show a folder's `README.md` · custom footer and "Request access" link |
 | **☁ Deployment** | One paste-in `worker.js` from the generator · or Wrangler · or GitHub Actions on every push · no database, no server |
@@ -469,7 +469,7 @@ Open **Storage map** in the sidebar to see what takes up space, like WizTree for
 - Pick a **file type** to highlight it, or switch to **Largest files** for the top 100.
 - **Stop** a long scan at any time and **Continue** later. The result stays until you reload or sign out; **Scan again** picks up changes made elsewhere.
 
-Trash is the only way to delete here, and space is freed once Google Drive's trash is emptied. The map needs a tablet or computer, so phones don't show it.
+Trash is the only way to delete here. Open **Trash** in the sidebar to see what was deleted and **Restore** it. Space is freed once Google Drive's trash is emptied. The map needs a tablet or computer, so phones don't show it.
 
 ---
 
