@@ -23,17 +23,14 @@ export function serveAsset(request: Request): Response {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
   let path = new URL(request.url).pathname;
   if (path.endsWith('/index.html')) path = path.slice(0, -'index.html'.length);
-  let asset = assets[path === '/' ? '/index.html' : path];
-  // Single-page-application fallback, except for missing hashed build files.
-  if (!asset) {
-    if (path.startsWith('/assets/')) return new Response('Not found', { status: 404 });
-    asset = assets['/index.html'];
-    path = '/';
-  }
+  const file = path === '/' ? '/index.html' : path;
+  // The Worker answers page addresses with the app itself.
+  if (!Object.hasOwn(assets, file)) return new Response('Not found', { status: 404 });
+  const asset = assets[file];
   const headers = new Headers({ 'Content-Type': asset.type, ETag: asset.etag, 'Cache-Control': 'public, max-age=0, must-revalidate' });
   for (const rule of headerRules) if (matches(rule.pattern, path)) for (const [name, value] of rule.headers) headers.set(name, value);
   if (request.headers.get('If-None-Match') === asset.etag) return new Response(null, { status: 304, headers });
-  return new Response(request.method === 'HEAD' ? null : body(path === '/' ? '/index.html' : path, asset), { headers });
+  return new Response(request.method === 'HEAD' ? null : body(file, asset), { headers });
 }
 
 const ASSETS = { fetch: (input: Request | string) => serveAsset(typeof input === 'string' ? new Request(input) : input) };

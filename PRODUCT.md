@@ -20,7 +20,7 @@ Amaterasu Index is a typed, modular Google Drive file index running on Cloudflar
 
 ## Capabilities and Constraints
 
-Browsing, scoped search, recursive folder-size estimates, media previews, Workspace exports, quota, link lists, folder uploads, admin management and an admin storage map (list and treemap, tablet and desktop only). Drive credentials stay in Worker Secrets. Streaming resumable uploads grow from 16 to 95 MiB. Remain compatible with Workers Free and bound recursive work and batches. No Tailwind or external component library. Public browsing is the default; existing private-index settings remain supported.
+Browsing, scoped search, recursive folder-size estimates, media previews, Workspace exports, quota, link lists, folder uploads, uploads from a link, admin management, guest links and an admin storage map (list and treemap, tablet and desktop only). Favourites, past searches and Continue watching live in the visitor's browser, because the index needs no database. One is optional: a Cloudflare D1 binding called ACTIVITY keeps the admin's Activity history (sign-ins, downloads and changes, 90 days, no network addresses). Office files are drawn in the browser and never sent to another service. Read-only WebDAV is off by default. Drive credentials stay in Worker Secrets. Streaming resumable uploads grow from 16 to 95 MiB. Remain compatible with Workers Free and bound recursive work and batches. No Tailwind or external component library. Public browsing is the default; existing private-index settings remain supported.
 
 ## Brand Commitments
 

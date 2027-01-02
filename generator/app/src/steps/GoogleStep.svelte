@@ -25,9 +25,11 @@
   const keyError = $derived.by(() => { if (form.auth !== 'service' || !form.serviceJson.trim()) return ''; try { parseServiceAccount(form.serviceJson); return ''; } catch (e) { return (e as Error).message; } });
 
   async function confirm(data: Parameters<typeof grantedAccess>[0]) {
+    // The answer is about the values that were sent, even if they are edited while Google replies.
+    const key = credentialKey(), granted = form.auth === 'service' ? form.access : grantedAccess(data);
     const user = await account(data);
-    form.account = user.emailAddress; form.granted = form.auth === 'service' ? form.access : grantedAccess(data); form.verifiedFor = credentialKey();
-    if (form.granted === 'drive' && form.access === 'readonly') form.access = 'drive';
+    // Google may grant more than was asked. Read-only stays the choice, and the index keeps to it.
+    form.account = user.emailAddress; form.granted = granted; form.verifiedFor = key;
   }
   async function start() {
     error = ''; busy = 'signin'; controller = new AbortController();

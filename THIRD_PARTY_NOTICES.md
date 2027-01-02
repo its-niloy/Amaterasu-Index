@@ -2,7 +2,7 @@
 
 ## Amaterasu
 
-The three files `ui/src/styles/{tokens,app,components}.css` were copied verbatim from `its-niloy/Amaterasu` `main` on 2026-11-26. The shell's styling was ported from its Svelte component, with selectors scoped to this application's shell. `ui/src/ui/BrandMark.svelte` and `ui/public/brand/*` use Amaterasu's original Blackflare assets, per the user's instruction.
+The three files `ui/src/styles/{tokens,app,components}.css` were copied from `its-niloy/Amaterasu` `main` on 2026-11-26. `app.css` and `components.css` are unchanged; `tokens.css` has since been adjusted for this project. The shell's styling was ported from its Svelte component, with selectors scoped to this application's shell. `ui/src/ui/BrandMark.svelte` and `ui/public/brand/*` use Amaterasu's original Blackflare assets, per the user's instruction.
 
 Source: https://github.com/its-niloy/Amaterasu
 
@@ -12,4 +12,4 @@ License: GNU Affero General Public License v3.0. The unmodified license is inclu
 
 ## Bundled packages
 
-Mona Sans Variable is supplied through `@fontsource-variable/mona-sans`. Its SIL Open Font License and the package licenses for Hono, Svelte, Lucide and markdown-it are bundled under `ui/public/licenses/` and shipped with the static assets. Lockfile-pinned versions are listed in `package-lock.json`.
+Mona Sans Variable is supplied through `@fontsource-variable/mona-sans`. Its SIL Open Font License and the package licenses for Hono, Svelte, Lucide, markdown-it, docx-preview and JSZip (used under its MIT license, with the small libraries inside it) are bundled under `ui/public/licenses/` and shipped with the static assets. Lockfile-pinned versions are listed in `package-lock.json`.

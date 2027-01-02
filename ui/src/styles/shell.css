@@ -365,6 +365,22 @@
       display: none;
     }
 
+    /* The fade says there is more to the side; the last link can still be scrolled clear of it. */
+    .sidebar {
+      padding-right: 0;
+    }
+
+    .sidebar::after {
+      content: "";
+      position: sticky;
+      right: 0;
+      z-index: 2;
+      flex: 0 0 2.5rem;
+      align-self: stretch;
+      background: linear-gradient(90deg, transparent, var(--surface-nav));
+      pointer-events: none;
+    }
+
     .sidebar:not(:has(nav)) {
       display: none;
     }
@@ -379,6 +395,7 @@
       flex-direction: row;
       gap: var(--space-1);
       flex-shrink: 0;
+      padding: 0;
     }
 
     .sidebar nav a {
@@ -410,9 +427,8 @@
       display: flex;
     }
 
-    .breadcrumbs {
-      order: 3;
-      flex-basis: 100%;
+    .topbar .breadcrumbs {
+      flex: 1 1 0;
     }
 
     main {
@@ -422,6 +438,13 @@
   }
 
   @media (max-width: 40rem) {
+    .topbar {
+      row-gap: 0;
+    }
+    .topbar .breadcrumbs {
+      order: 3;
+      flex-basis: 100%;
+    }
     .topbar-actions {
       display: contents;
     }

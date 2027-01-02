@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { AppEnv } from '../types';
 import { FOLDER_MIME } from '../../shared/types';
 import { settings } from '../settings';
+import { recordDownload } from '../services/activity';
 import type { Context } from 'hono';
 import type { DriveFile } from '../../shared/types';
 import type { DriveClient } from '../services/drive-client';
@@ -37,21 +38,31 @@ const FORMATS: Record<string, Record<string, string>> = {
  * Streams one Drive file to the visitor. Shared by /api/raw, Google Drive Index direct links (`/0:/path/file`)
  * and signed `/download.aspx` links, so every route applies the same rules.
  */
-export async function streamFile(c: Context<AppEnv>, client: DriveClient, file: DriveFile, options: { download: boolean; fmt?: string }) {
+export async function streamFile(c: Context<AppEnv>, client: DriveClient, file: DriveFile, options: { download: boolean; fmt?: string; via?: 'guest' | 'webdav' }) {
   if (file.mimeType === FOLDER_MIME) throw new HTTPException(400, { message: 'Folders cannot be downloaded as a single file. Use Download links.' });
   if (file.capabilities?.canDownload === false) throw new HTTPException(403, { message: 'Google Drive does not allow downloading this file.' });
   const s = settings(c.env), { display } = s;
   // Streaming for the built-in player stays available; only saving the file is turned off.
   if (options.download && !c.get('admin') && ((file.mimeType.startsWith('video/') && !display.videoDownload) || (file.mimeType.startsWith('audio/') && !display.audioDownload))) throw new HTTPException(403, { message: 'Downloads are turned off for this kind of file. You can still play it here.' });
-  const chosen = options.fmt ? FORMATS[file.mimeType]?.[options.fmt.toLowerCase()] : undefined;
-  const format = chosen ? { mime: chosen, extension: '.' + options.fmt!.toLowerCase() } : EXPORTS[file.mimeType];
-  const headers = new Headers();
-  for (const name of ['Range', 'If-None-Match', 'If-Modified-Since', 'If-Range']) { const value = c.req.header(name); if (value && !format) headers.set(name, value); }
+  const formats = FORMATS[file.mimeType], wanted = options.fmt?.toLowerCase() || '', chosen = formats && Object.hasOwn(formats, wanted) ? formats[wanted] : undefined;
+  const format = chosen ? { mime: chosen, extension: '.' + wanted } : EXPORTS[file.mimeType];
+  // Browsers only continue a broken download when the file has a version tag that still matches. Its checksum is one.
+  const headers = new Headers({ 'Accept-Encoding': 'identity' }), sum = format ? '' : file.md5Checksum, tag = sum && `"${sum}"`, resume = c.req.header('If-Range');
+  if (tag && c.req.header('If-None-Match')?.split(',').some(value => value.trim().replace(/^W\//, '') === tag)) return new Response(null, { status: 304, headers: { ETag: tag, 'Cache-Control': 'private, no-cache' } });
+  // The details can be minutes old, and the rest of a changed file must never be joined to the start of the old one.
+  const same = !resume || !tag || (resume === tag && (await client.json<DriveFile>(`/files/${file.id}`, { fields: 'md5Checksum' })).md5Checksum === sum);
+  for (const name of ['Range', ...(tag ? [] : ['If-None-Match', 'If-Modified-Since', 'If-Range'])]) { const value = c.req.header(name); if (value && !format && (same || name !== 'Range')) headers.set(name, value); }
   const response = await client.request(`/files/${file.id}${format ? '/export' : ''}`, format ? { mimeType: format.mime } : { alt: 'media' }, { headers });
-  if (!response.ok && response.status !== 206 && response.status !== 304) { await response.body?.cancel(); throw new HTTPException(response.status === 404 ? 404 : response.status === 403 ? 403 : 502, { message: response.status === 403 ? 'Google Drive refused this download. It may be over its download quota; try again later.' : 'Google Drive could not send this file. Try again.' }); }
+  // A download manager asking for more of a finished file is told there is no more, instead of trying forever.
+  if (response.status === 416) { await response.body?.cancel(); return new Response(null, { status: 416, headers: { 'Content-Range': response.headers.get('Content-Range') || `bytes */${Number(file.size || 0)}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-cache', ...(s.corsDownloads ? { 'Access-Control-Allow-Origin': '*' } : {}) } }); }
+  if (!response.ok && response.status !== 304) { await response.body?.cancel(); throw new HTTPException(response.status === 404 ? 404 : response.status === 403 ? 403 : response.status === 429 ? 429 : 502, { message: response.status === 403 ? 'Google Drive refused this download. It may be over its download quota; try again later.' : response.status === 429 ? 'Google Drive is limiting requests. Wait a minute and try again.' : 'Google Drive could not send this file. Try again.' }); }
+  // WebDAV apps never say whether they save or play a file, so both count.
+  if (response.status !== 304 && (options.download || options.via === 'webdav')) recordDownload(c, file, options.via);
   const out = new Headers();
-  for (const name of ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified']) { const value = response.headers.get(name); if (value) out.set(name, value); }
-  if (format) out.set('Content-Type', format.mime);
+  // The length of a packed response would not match the unpacked bytes sent on.
+  for (const name of ['Content-Type', ...(response.headers.has('Content-Encoding') ? [] : ['Content-Length']), 'Content-Range', 'ETag', 'Last-Modified']) { const value = response.headers.get(name); if (value) out.set(name, value); }
+  if (format) out.set('Content-Type', format.mime); else out.set('Accept-Ranges', 'bytes');
+  if (tag && same) out.set('ETag', tag);
   out.set('Content-Disposition', disposition(file.name + (format?.extension || ''), options.download));
   out.set('Cache-Control', 'private, no-cache');
   out.set('Content-Security-Policy', (out.get('Content-Type')?.startsWith('application/pdf') ? '' : 'sandbox; ') + SANDBOX);
@@ -73,6 +84,7 @@ media.get('/export/:fileId', async c => {
   const response = await client.request(`/files/${file.id}/export`, { mimeType: requested });
   // Never pass Google's error body through; it can name internal details.
   if (!response.ok) { await response.body?.cancel(); throw new HTTPException(response.status === 404 ? 404 : response.status === 400 ? 400 : 502, { message: response.status === 400 ? 'Google Drive cannot export this file in that format.' : 'Google Drive could not export this file. Try again.' }); }
+  recordDownload(c, file);
   const headers = new Headers({ 'Content-Type': requested, 'Content-Disposition': disposition(file.name + (EXPORT_EXTENSIONS[requested] || ''), true), 'Cache-Control': 'private, no-cache',
     'Content-Security-Policy': 'sandbox; ' + SANDBOX, 'X-Content-Type-Options': 'nosniff' });
   return new Response(response.body, { status: response.status, headers });

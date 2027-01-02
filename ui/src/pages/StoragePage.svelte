@@ -5,6 +5,7 @@
   import { phone } from '../lib/phone';
   import { appState, invalidateDirectory, navigate, refreshQuota, toast } from '../lib/stores.svelte';
   import { Scan, eachFile, kept, largest, layout, lineage, sorted, type MapBox, type MapNode } from '../lib/storage-map';
+  import { offerUndo } from '../lib/undo';
   import CopyButton from '../ui/CopyButton.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import Icon, { fileIcon } from '../ui/Icon.svelte';
@@ -71,8 +72,8 @@
   const rowId = (node: MapNode) => `${uid}-${node.file.id}`;
   const share = (node: MapNode) => { const whole = tab === 'tree' ? node.parent : root; return whole ? whole.size ? node.size / whole.size * 100 : 0 : 100; };
   async function reveal() {
-    await tick(); if (!scroller || !picked) return;
-    const top = rows.findIndex(r => r.node === picked) * ROW, head = ROW;
+    await tick(); if (!scroller) return;
+    const top = rows.findIndex(r => r.node === item) * ROW, head = ROW;
     if (top >= 0 && (top < scroller.scrollTop || top + ROW + head > scroller.scrollTop + listHeight)) scroller.scrollTop = Math.max(0, top - (listHeight - head) / 2);
   }
   function toggle(node: MapNode) { if (!open.delete(node)) open.add(node); version++; }
@@ -87,9 +88,11 @@
   }
   function goTo(node: MapNode | null | undefined) {
     if (!node?.kids || !view) return;
-    picked = hover = null; open.add(node); version++;
+    const chain = lineage(node), inward = node !== view && chain.includes(view);
+    // Going back closes the folders that were left, so the list matches the map.
+    picked = hover = null; if (inward) open.add(node); else open = new Set(chain); version++; void reveal();
     if (node === view) return;
-    const inward = lineage(node).includes(view), from = view, before = boxes.find(b => b.node === node);
+    const from = view, before = boxes.find(b => b.node === node);
     zoomed = node.parent ? node : null;
     const box = inward ? before : boxes.find(b => b.node === from);
     move = box && !calm.matches ? { box, inward, start: performance.now() } : null;
@@ -107,13 +110,12 @@
   /* ── Map ── */
   let canvas = $state<HTMLCanvasElement>(), probe = $state<HTMLElement>(), width = $state(0), height = $state(0), pointer = $state({ x: 0, y: 0 });
   const boxes = $derived.by(() => { void version; return view && width && height ? layout(view, width, height) : []; });
-  let base: HTMLCanvasElement | undefined, frame = 0, ink = { ground: '', focus: '' }, move: { box: MapBox; inward: boolean; start: number } | null = null;
+  let base: HTMLCanvasElement | undefined, frame = 0, ink = { ground: '', focus: '', veil: '' }, move: { box: MapBox; inward: boolean; start: number } | null = null;
   const reader = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-  /** A design token as the canvas needs it, in the current theme, with the label colour that reads best on it. */
+  /** A design token as the canvas needs it, in the current theme. */
   function colour(token: string) {
     probe!.style.color = `var(${token})`; reader.clearRect(0, 0, 1, 1); reader.fillStyle = getComputedStyle(probe!).color; reader.fillRect(0, 0, 1, 1);
-    const [r, g, b] = reader.getImageData(0, 0, 1, 1).data, light = [r, g, b].reduce((sum, v, i) => sum + (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i], 0);
-    return { css: `rgb(${r} ${g} ${b})`, ink: 1.05 / (light + 0.05) > (light + 0.05) / 0.0535 ? '#fff' : '#0e0e0e' };
+    const [r, g, b, a] = reader.getImageData(0, 0, 1, 1).data; return `rgb(${r} ${g} ${b} / ${a / 255})`;
   }
   function fit(ctx: CanvasRenderingContext2D, text: string, room: number) {
     if (ctx.measureText(text).width <= room) return text;
@@ -121,30 +123,53 @@
     while (low < high) { const mid = (low + high + 1) >> 1; if (ctx.measureText(text.slice(0, mid) + '…').width <= room) low = mid; else high = mid - 1; }
     return low > 2 ? text.slice(0, low) + '…' : '';
   }
+  /** A name on up to two lines, broken where file names naturally break. */
+  function wrap(ctx: CanvasRenderingContext2D, name: string, room: number, two: boolean) {
+    const whole = fit(ctx, name, room); if (!two || whole === name || !whole) return [whole];
+    const start = name.slice(0, whole.length - 1), cut = Math.max(...[' ', '.', '-', '_'].map(mark => start.lastIndexOf(mark))) + 1;
+    return cut ? [name.slice(0, cut).trim(), fit(ctx, name.slice(cut).trim(), room)] : [whole];
+  }
   /** Draws every box once, off screen. Hovering and zooming then only copy the picture. */
   function draw() {
     const scale = devicePixelRatio || 1, family = getComputedStyle(canvas!).fontFamily; base ||= document.createElement('canvas');
     base.width = Math.round(width * scale); base.height = Math.round(height * scale);
-    const ctx = base.getContext('2d')!, fill = { video: colour('--map-video'), image: colour('--map-image'), audio: colour('--map-audio'), archive: colour('--map-archive'), other: colour('--map-other') };
-    const folders = [colour('--map-folder').css, colour('--map-folder-alt').css], dim = colour('--map-dimmed').css, text = colour('--text').css, soft = colour('--text-secondary').css, font = (weight: number) => `${weight} 11.5px ${family}`;
-    ink = { ground: colour('--surface-sunken').css, focus: colour('--focus').css };
+    const ctx = base.getContext('2d')!, all = ['video', 'image', 'audio', 'archive', 'other'] as const, tones = Object.fromEntries(all.map(kind => [kind, colour(`--map-${kind}`)])) as Record<Kind, string>;
+    const trays = [colour('--map-folder'), colour('--map-folder-alt')], [line, lit, edge, white, black, text, soft] = ['--line', '--map-lit', '--map-edge', '--map-text', '--map-image-text', '--text', '--text-secondary'].map(colour), font = (weight: number, size = 12) => `${weight} ${size}px ${family}`;
+    ink = { ground: colour('--surface-sunken'), focus: colour('--focus'), veil: colour('--hover-veil') };
     ctx.scale(scale, scale); ctx.fillStyle = ink.ground; ctx.fillRect(0, 0, width, height); ctx.textBaseline = 'middle';
     for (const box of boxes) {
-      const { node } = box, x = box.x + 0.5, y = box.y + 0.5, w = box.w - 1, h = box.h - 1;
-      ctx.beginPath(); ctx.roundRect(x, y, w, h, Math.min(5, w / 5, h / 5));
+      // Whole pixels keep the hairline edges sharp.
+      const { node } = box, { x, y, w, h, r } = face(box);
+      ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
       if (node.kids && !box.rest?.type) {
-        ctx.fillStyle = folders[box.depth % 2]; ctx.fill(); if (!box.head) continue;
-        ctx.font = font(460); const size = bytes(node.size), taken = ctx.measureText(size).width, room = w - 14, both = room > taken + 60;
-        if (both) { ctx.fillStyle = soft; ctx.textAlign = 'right'; ctx.fillText(size, x + w - 7, y + 10.5); ctx.textAlign = 'left'; }
-        ctx.font = font(560); ctx.fillStyle = text; ctx.fillText(fit(ctx, node.file.name, both ? room - taken - 8 : room), x + 7, y + 10.5);
+        ctx.fillStyle = trays[box.depth % 2]; ctx.fill(); if (w > 12 && h > 12) outline(ctx, x, y, w, h, r, line); if (!box.head) continue;
+        ctx.font = font(460); const size = bytes(node.size), taken = ctx.measureText(size).width, room = w - 18, both = room > taken + 60;
+        if (both) { ctx.fillStyle = soft; ctx.textAlign = 'right'; ctx.fillText(size, x + w - 9, y + 13); ctx.textAlign = 'left'; }
+        ctx.font = font(560); ctx.fillStyle = text; ctx.fillText(fit(ctx, node.file.name, both ? room - taken - 10 : room), x + 9, y + 13);
         continue;
       }
-      const shown = box.rest || node, on = !filter || filter === shown.type, tone = fill[kindOf(shown)];
-      ctx.fillStyle = on ? tone.css : dim; ctx.fill(); if (!on) continue;
-      if (w > 10 && h > 10) { const shade = ctx.createLinearGradient(0, y, 0, y + h); shade.addColorStop(0, 'rgb(255 255 255 / .13)'); shade.addColorStop(1, 'rgb(0 0 0 / .1)'); ctx.fillStyle = shade; ctx.fill(); }
-      if (!box.rest && w > 54 && h > 24) { ctx.fillStyle = tone.ink; ctx.font = font(540); ctx.fillText(fit(ctx, node.file.name, w - 14), x + 7, y + 13); if (h > 42) { ctx.font = font(460); ctx.fillText(fit(ctx, bytes(node.size), w - 14), x + 7, y + 29); } }
+      const shown = box.rest || node, on = !filter || filter === shown.type, kind = kindOf(shown);
+      // While a type is highlighted, the others fall back to their tray.
+      if (!on) { if (w > 12 && h > 12) outline(ctx, x, y, w, h, r, line); else { ctx.fillStyle = line; ctx.fill(); } continue; }
+      ctx.fillStyle = tones[kind]; ctx.fill(); if (w < 24 || h < 24) continue;
+      // The app's card material: the top edge catches the light and the face falls off below it. Only darker, so labels keep their contrast.
+      const light = ctx.createLinearGradient(0, y, 0, y + h); light.addColorStop(0, 'rgb(0 0 0 / 0)'); light.addColorStop(1, 'rgb(0 0 0 / .18)'); ctx.fillStyle = light; ctx.fill();
+      const rim = ctx.createLinearGradient(0, y, 0, y + h); rim.addColorStop(0, lit); rim.addColorStop(Math.min(1, 40 / h), edge); rim.addColorStop(1, edge); outline(ctx, x, y, w, h, r, rim);
+      if (box.rest || w < 52 || h < 26) continue;
+      const large = w > 150 && h > 84, pad = large ? 12 : 8, step = large ? 18 : 16, room = w - 2 * pad; let at = y + pad + 7;
+      ctx.font = font(560, large ? 13 : 12); ctx.fillStyle = kind === 'image' ? black : white;
+      for (const part of wrap(ctx, node.file.name, room, h > 2 * pad + 3 * step)) { ctx.fillText(part, x + pad, at); at += step; }
+      // A cut-off number would mislead, so a size shows whole or not at all.
+      const size = bytes(node.size); ctx.font = font(460);
+      if (at + 7 < y + h && ctx.measureText(size).width <= room + 4) ctx.fillText(size, x + pad, at);
     }
   }
+  /** Where a box is painted: a little inside its area, so neighbours read as separate cards. */
+  function face(box: MapBox) {
+    const gap = Math.min(box.w, box.h) > 24 ? 1.5 : 0.5, x = Math.round(box.x + gap), y = Math.round(box.y + gap), w = Math.max(1, Math.round(box.x + box.w - gap) - x), h = Math.max(1, Math.round(box.y + box.h - gap) - y);
+    return { x, y, w, h, r: Math.min(box.node.kids && !box.rest ? 8 : 6, w / 5, h / 5) };
+  }
+  function outline(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, style: string | CanvasGradient) { ctx.beginPath(); ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, r); ctx.lineWidth = 1; ctx.strokeStyle = style; ctx.stroke(); }
   function show() {
     cancelAnimationFrame(frame); if (!canvas || !base) return;
     const scale = devicePixelRatio || 1, ctx = canvas.getContext('2d')!;
@@ -158,10 +183,11 @@
       frame = requestAnimationFrame(show); return;
     }
     move = null; ctx.drawImage(base, 0, 0); ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    for (const [node, line] of [[hover, 1.5], [picked, 2.5]] as const) {
-      const b = node && boxes.find(box => box.node === node && !box.rest); if (!b) continue;
-      const inset = line / 2 + 0.5; ctx.beginPath(); ctx.roundRect(b.x + inset, b.y + inset, Math.max(1, b.w - 2 * inset), Math.max(1, b.h - 2 * inset), 4);
-      ctx.lineWidth = line + 2; ctx.strokeStyle = ink.ground; ctx.stroke(); ctx.lineWidth = line; ctx.strokeStyle = ink.focus; ctx.stroke();
+    for (const node of [hover, picked]) {
+      const box = node && boxes.find(b => b.node === node && !b.rest); if (!box) continue;
+      const { x, y, w, h, r } = face(box); ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+      if (node !== picked) { ctx.fillStyle = ink.veil; ctx.fill(); if (w > 3 && h > 3) outline(ctx, x, y, w, h, r, ink.focus); continue; }
+      ctx.lineWidth = 4; ctx.strokeStyle = ink.ground; ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = ink.focus; ctx.stroke();
     }
   }
   let fonts = $state(false); void document.fonts.ready.then(() => fonts = true);
@@ -195,7 +221,7 @@
     if (act && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); act(); }
   }
   const rowAt = (event: Event) => { const row = (event.target as Element).closest<HTMLElement>('[data-row]'); return row ? rows[Number(row.dataset.row)]?.node : undefined; };
-  function treeClick(event: MouseEvent) { const node = rowAt(event); if (!node) return; if (node.kids && node.parent && (event.target as Element).closest('.twist')) toggle(node); else pick(node); }
+  function treeClick(event: MouseEvent) { const node = rowAt(event); if (!node) return; if (node.kids && node.parent && (event.target as Element).closest('.twist')) toggle(node); else { if (!node.parent) goTo(node); pick(node); } }
   function treeKeys(event: KeyboardEvent) {
     const index = rows.findIndex(r => r.node === active), node = active; if (!node || event.ctrlKey || event.metaKey || event.altKey) return;
     const to = (i: number) => { const row = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (row) pick(row.node); }, page = Math.max(1, Math.floor(listHeight / ROW) - 2);
@@ -220,8 +246,8 @@
       const [result] = await api.batch('trash', located(node.parent).path, [node.file.id], undefined, node.parent.file.id);
       if (!result.ok) { trashError = result.error || 'Drive could not move this item to trash.'; return; }
       if (zoomed && lineage(zoomed).includes(node)) zoomed = node.parent.parent ? node.parent : null;
-      current.remove(node); asking = picked = hover = null; version++;
-      toast(`“${node.file.name}” moved to trash.`); invalidateDirectory(); void refreshQuota();
+      const parent = node.parent; current.remove(node); asking = picked = hover = null; version++;
+      offerUndo(`“${node.file.name}” moved to trash.`, { path: located(parent).path, folderId: parent.file.id, drive: appState.drive }, [node.file.id], () => { current.restore(node, parent); version++; }); invalidateDirectory(); void refreshQuota();
     } catch (e) { trashError = message(e); } finally { saving = false; }
   }
 </script>
@@ -274,7 +300,7 @@
         <canvas bind:this={canvas} bind:clientWidth={width} bind:clientHeight={height} tabindex="0" role="application" aria-label="Map of files by size. Use arrow keys to move between boxes, Enter to zoom into a folder or preview a file, and Backspace to zoom out. The same items are in the list above the map."
           onpointermove={(e) => { if (e.pointerType !== 'touch') hover = at(e); }} onpointerleave={() => hover = null} onclick={(e) => { const node = at(e); if (node) pick(node, true); }} ondblclick={zoomAt} onkeydown={mapKeys}></canvas>
         {#if !status.running && !view.size}<p class="map-empty small muted">Nothing in this folder takes up space.</p>{/if}
-        {#if hover && boxes.length && canvas?.matches(':hover')}<div class="map-tip" style:left={pointer.x < width / 2 ? pointer.x + 22 + 'px' : 'auto'} style:right={pointer.x < width / 2 ? 'auto' : width - pointer.x + 16 + 'px'} style:top={pointer.y < height / 2 ? pointer.y + 26 + 'px' : 'auto'} style:bottom={pointer.y < height / 2 ? 'auto' : height - pointer.y + 16 + 'px'}><strong>{hover.file.name}</strong>{bytes(hover.size)}, in {lineage(hover).slice(0, -1).map(n => n.file.name).join(' / ')}</div>{/if}
+        {#if hover && boxes.length && canvas?.matches(':hover')}<div class="map-tip" style:left={pointer.x < width / 2 ? pointer.x + 22 + 'px' : 'auto'} style:right={pointer.x < width / 2 ? 'auto' : width - pointer.x + 16 + 'px'} style:top={pointer.y < height / 2 ? pointer.y + 26 + 'px' : 'auto'} style:bottom={pointer.y < height / 2 ? 'auto' : height - pointer.y + 16 + 'px'}><strong>{hover.file.name}</strong>{hover.kids ? 'Folder' : WORDS[kindOf(hover)]}, {bytes(hover.size)}, in {lineage(hover).slice(0, -1).map(n => n.file.name).join(' / ')}</div>{/if}
       </div>
     </section>{/if}
   {/if}
@@ -282,7 +308,7 @@
 {#if asking}
   <Modal title="Move to trash" onclose={() => { if (!saving) asking = null; }}>
     {#if asking.kids}<p>“{asking.file.name}” and everything in it will move to Google Drive’s trash: <strong>{partial ? 'at least ' : ''}{files(asking.files)}, {bytes(asking.size)}</strong>.</p>{:else}<p>“{asking.file.name}” (<strong>{bytes(asking.size)}</strong>) will move to Google Drive’s trash.</p>{/if}
-    <p class="small muted">You can restore it from Google Drive for 30 days. The space is freed when the trash is emptied.</p>
+    <p class="small muted">You can undo this right after, or restore it from Google Drive for 30 days. The space is freed when the trash is emptied.</p>
     {#if trashError}<p class="feedback" data-tone="danger" role="alert">{trashError}</p>{/if}
     {#snippet actions()}<button class="btn-quiet" type="button" disabled={saving} onclick={() => asking = null}>Cancel</button><button class="btn-danger" type="button" disabled={saving} onclick={trash}>{saving ? 'Moving…' : 'Move to trash'}</button>{/snippet}
   </Modal>

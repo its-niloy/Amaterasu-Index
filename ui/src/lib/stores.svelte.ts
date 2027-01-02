@@ -2,6 +2,8 @@ import type { Breadcrumb, PublicConfig, DriveAboutResponse, DriveFile } from '..
 import { api, parseLocation, setActiveDrive } from './api';
 import { forgetListings } from './listing-cache';
 import { forgetScan } from './storage-map';
+import { closePlayer } from './player.svelte';
+export interface ToastAction { label: string; run: () => void }
 export const appState = $state({
   url: new URL(location.href),
   config: null as PublicConfig | null,
@@ -13,7 +15,7 @@ export const appState = $state({
   drive: 0,
   directory: { path: '', files: [] as DriveFile[], updated: 0 },
   scheme: document.documentElement.dataset.scheme === 'light' ? 'light' : 'dark',
-  toasts: [] as { id: number; text: string; tone: 'success' | 'info' }[]
+  toasts: [] as { id: number; text: string; tone: 'success' | 'info'; action?: ToastAction }[]
 });
 /** Reads the address bar: `/N:/path` selects drive N (Google Drive Index style); other pages keep the drive or take `?drive=N`. */
 export function syncLocation() {
@@ -28,7 +30,9 @@ export function redirect(url: string) { history.replaceState(null, '', url); syn
 export function toggleTheme() { appState.scheme = appState.scheme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.scheme = appState.scheme; try { localStorage.setItem('amaterasu-scheme', appState.scheme); } catch { /* Theme still works without storage. */ } }
 /** Ctrl+X / Ctrl+C items waiting for Ctrl+V; kept while moving between folders. */
 export const clipboard = $state({ items: null as null | { mode: 'cut' | 'copy'; drive: number; path: string; folderId: string; ids: string[] } });
-export function toast(text: string, tone: 'success' | 'info' = 'success') { const id = Date.now() + Math.random(); appState.toasts.push({ id, text, tone }); setTimeout(() => { appState.toasts = appState.toasts.filter(t => t.id !== id); }, 5000); }
+export const closeToast = (id: number) => { appState.toasts = appState.toasts.filter(t => t.id !== id); };
+/** A message with a button stays longer, so there is time to press it. */
+export function toast(text: string, tone: 'success' | 'info' = 'success', action?: ToastAction) { const id = Date.now() + Math.random(); appState.toasts.push({ id, text, tone, action }); setTimeout(() => closeToast(id), action ? 12_000 : 5000); }
 let configRequest = 0, latestConfig: Promise<PublicConfig | undefined> = Promise.resolve(undefined);
 export function refreshConfig(): Promise<PublicConfig | undefined> {
   const request = ++configRequest;
@@ -59,13 +63,14 @@ function applyDisplay() {
 export async function refreshQuota() { try { appState.quota = await api.quota(); appState.quotaError = ''; } catch (error) { appState.quotaError = error instanceof Error ? error.message : 'Storage information is unavailable.'; } }
 export function invalidateDirectory() { appState.directory = { path: '', files: [], updated: 0 }; forgetListings(); }
 export async function endSession() {
-  await api.logout(); forgetScan();
+  await api.logout(); forgetScan(); closePlayer();
   if (appState.config) appState.config = { ...appState.config, admin: false, viewer: null };
   invalidateDirectory();
   if (appState.config?.public === false) {
     appState.breadcrumbs = []; appState.currentPath = '/'; appState.quota = null; appState.quotaError = '';
-    navigate('/login');
   }
+  // The page that is open may show more than visitors can see.
+  navigate(appState.config?.public === false ? '/login' : '/');
   await refreshConfig();
 }
 

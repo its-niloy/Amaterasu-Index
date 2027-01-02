@@ -2,13 +2,15 @@ import { HTTPException } from 'hono/http-exception';
 import type { Env } from '../types';
 import { FOLDER_MIME, type Breadcrumb, type DriveFile, type DriveListResponse } from '../../shared/types';
 import { cacheFor, STABLE_TTL } from './cache-store';
-import { oauth, tokenKey } from './oauth';
+import { forgetToken, oauth, tokenKey } from './oauth';
 import { settings } from '../settings';
 export const API = 'https://www.googleapis.com/drive/v3';
-export const FILE_FIELDS = 'id,name,mimeType,parents,size,modifiedTime,createdTime,md5Checksum,trashed,driveId,capabilities(canDownload,canRename,canTrash,canMoveItemWithinDrive)';
+export const FILE_FIELDS = 'id,name,mimeType,parents,size,modifiedTime,createdTime,md5Checksum,trashed,driveId,shortcutDetails(targetId,targetMimeType),capabilities(canDownload,canRename,canTrash,canMoveItemWithinDrive)';
 export const FOLDER_SIZE_PAGE_BUDGET = 40;
-/** What every listing and search leaves out. Shortcuts, Forms and Sites can't be downloaded, so Google Drive Index hides them too. */
-export const VISIBLE = "trashed = false and name != '.password' and mimeType != 'application/vnd.google-apps.shortcut' and mimeType != 'application/vnd.google-apps.form' and mimeType != 'application/vnd.google-apps.site'";
+/** What folder pages list. Forms and Sites can't be downloaded, so Google Drive Index hides them too. */
+export const LISTED = "trashed = false and name != '.password' and mimeType != 'application/vnd.google-apps.form' and mimeType != 'application/vnd.google-apps.site'";
+/** Everywhere else a shortcut would only repeat the item it points to, or reach outside the index. */
+export const VISIBLE = LISTED + " and mimeType != 'application/vnd.google-apps.shortcut'";
 export const quote = (value: string) => value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
 export function validId(value: unknown): string {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new HTTPException(400, { message: 'Provide a valid Drive ID.' });
@@ -25,34 +27,44 @@ export function cleanPath(value: unknown = '/') {
   let segments: string[];
   try { segments = value.split('/').filter(Boolean).map(decodeURIComponent); } catch { throw new HTTPException(400, { message: 'Invalid path encoding.' }); }
   if (segments.length > 32) throw new HTTPException(400, { message: 'Folder paths can contain at most 32 segments.' });
-  segments.forEach(cleanName);
+  // Drive allows names with slashes, such as “AC/DC”, which arrive encoded. Only new names must do without them.
+  if (segments.some(name => ['.', '..', '.password'].includes(name.trim().toLowerCase()))) throw new HTTPException(400, { message: 'Provide an absolute folder path.' });
   return '/' + segments.map(encodeURIComponent).join('/') + (segments.length ? '/' : '');
+}
+/** Whether Google's explanation of a 403 is a rate limit, which passes by itself. */
+export const rateLimited = (text: string) => /rateLimitExceeded/i.test(text);
+/** A request's body, up to 16 KiB. Upload streams never pass through here. */
+export async function readBody(request: Request) {
+  const tooBig = () => new HTTPException(413, { message: 'This action accepts at most 16 KiB.' });
+  if (Number(request.headers.get('Content-Length') || 0) > 16_384) throw tooBig();
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = []; let length = 0;
+  for (;;) { const part = await reader.read(); if (part.done) break; length += part.value.byteLength; if (length > 16_384) { await reader.cancel(); throw tooBig(); } chunks.push(part.value); }
+  const buffer = new Uint8Array(length); let offset = 0;
+  for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.length; }
+  return buffer;
 }
 export async function readJson<T>(request: Request): Promise<T> {
   if (!/^application\/json\b/i.test(request.headers.get('Content-Type') || '')) throw new HTTPException(415, { message: 'Send application/json.' });
-  if (Number(request.headers.get('Content-Length') || 0) > 16_384) throw new HTTPException(413, { message: 'This action accepts at most 16 KiB of JSON.' });
-  // Bound metadata independently of upload streams, which never pass through here.
-  const reader = request.body?.getReader();
-  if (!reader) throw new HTTPException(400, { message: 'Send a JSON object.' });
-  const chunks: Uint8Array[] = []; let length = 0;
-  for (;;) { const part = await reader.read(); if (part.done) break; length += part.value.byteLength; if (length > 16_384) { await reader.cancel(); throw new HTTPException(413, { message: 'This action accepts at most 16 KiB of JSON.' }); } chunks.push(part.value); }
-  const buffer = new Uint8Array(length); let offset = 0;
-  for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.length; }
+  const buffer = await readBody(request);
   try { const value: unknown = JSON.parse(new TextDecoder().decode(buffer)); if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(); return value as T; } catch { throw new HTTPException(400, { message: 'Send a valid JSON object.' }); }
 }
-/** One configured drive, addressed like Google Drive Index as `/{index}:/path`. Clients for other drives share one request budget. */
 /** Normalises a file path's encoding the same way folder paths are. */
 function cleanFilePath(value: string) {
   const slash = value.lastIndexOf('/');
   try { return cleanPath(value.slice(0, slash + 1)) + encodeURIComponent(decodeURIComponent(value.slice(slash + 1))); } catch { return value; }
 }
+/** One configured drive, addressed like Google Drive Index as `/{index}:/path`. Clients for other drives share one request budget. */
 export class DriveClient {
   readonly cache;
+  /** File details are the same in every drive, so finding an item's drive reads its parent folders once. */
+  private readonly files;
   readonly index: number;
   constructor(readonly env: Env, index = 0, private readonly budget = { calls: 0 }) {
     const drives = settings(env).drives;
     this.index = Number.isInteger(index) && index >= 0 && index < drives.length ? index : 0;
-    this.cache = cacheFor(tokenKey(env) + '\0' + drives[this.index].id);
+    this.files = cacheFor(tokenKey(env)); this.cache = this.files.scope(drives[this.index].id + '\0');
   }
   get calls() { return this.budget.calls; }
   get drive() { return settings(this.env).drives[this.index]; }
@@ -63,42 +75,49 @@ export class DriveClient {
   async token() { return oauth(this.env, this.count); }
   async writable() { if ((await this.token()).readOnly) throw new HTTPException(403, { message: 'This index has read-only access. Authorize the full Drive scope and set DRIVE_SCOPE=drive to enable changes.' }); }
   async request(endpoint: string, params: Record<string, string> = {}, init: RequestInit = {}) {
-    const token = await this.token();
+    let token = await this.token();
     const url = new URL(API + endpoint);
     url.search = new URLSearchParams({ supportsAllDrives: 'true', ...params }).toString();
     for (let attempt = 0; ; attempt++) {
       this.count();
       const headers = new Headers(init.headers); headers.set('Authorization', `Bearer ${token.accessToken}`);
       if (init.body && typeof init.body === 'string') headers.set('Content-Type', 'application/json');
-      const response = await fetch(url, { ...init, headers, signal: init.signal || AbortSignal.timeout(20_000) });
-      if ((response.status === 429 || response.status >= 500) && (!init.method || init.method === 'GET') && attempt < 1 && this.remaining() > 1) { await response.body?.cancel(); continue; }
+      let response = await fetch(url, { ...init, headers, signal: init.signal || AbortSignal.timeout(20_000) });
+      // Google can end a token early. It did nothing with this request, so a new token may send it again.
+      if (response.status === 401 && attempt < 1 && this.remaining() > 2) { await response.body?.cancel(); forgetToken(this.env); token = await this.token(); continue; }
+      // Google also reports its rate limits as 403, with a short explanation.
+      let busy = response.status === 429 || response.status >= 500;
+      if (response.status === 403) { const text = await response.text(); busy = rateLimited(text); response = new Response(text, response); }
+      if (busy && (!init.method || init.method === 'GET') && attempt < 2 && this.remaining() > 1) { await response.body?.cancel(); await new Promise(done => setTimeout(done, 250 * 3 ** attempt * (1 + Math.random()))); continue; }
       return response;
     }
   }
   async json<T>(endpoint: string, params: Record<string, string> = {}, init: RequestInit = {}): Promise<T> {
     const response = await this.request(endpoint, params, init);
     if (!response.ok) {
-      // Google also reports its rate limits as 403, which callers must tell apart from a refusal.
-      const limited = response.status === 429 || (response.status === 403 && /rateLimitExceeded/i.test(await response.text()));
+      // Callers must tell a rate limit apart from a refusal.
+      const limited = response.status === 429 || (response.status === 403 && rateLimited(await response.text()));
       if (!response.bodyUsed) await response.body?.cancel();
       if (limited) throw new HTTPException(429, { message: 'Google Drive is limiting requests. Wait a minute and try again.' });
+      if (response.status === 400) throw new HTTPException(400, { message: 'Google Drive did not understand this request. Reload the page and try again.' });
       throw new HTTPException(response.status === 404 ? 404 : response.status === 403 ? 403 : 502, { message: response.status === 404 ? 'This item is no longer available.' : response.status === 403 ? 'Google Drive refused access. Check the account scope and folder permissions.' : `Google Drive could not complete the request (HTTP ${response.status}). Try again.` });
     }
     return response.json() as Promise<T>;
   }
-  async file(id: string) { return this.cache.remember(`file:${validId(id)}`, () => this.json<DriveFile>(`/files/${id}`, { fields: FILE_FIELDS }), STABLE_TTL); }
+  async file(id: string) { return this.files.remember(`file:${validId(id)}`, () => this.json<DriveFile>(`/files/${id}`, { fields: FILE_FIELDS }), STABLE_TTL); }
   async root() {
-    const file = await this.file(validId(this.drive.id));
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(this.drive.id)) throw new HTTPException(503, { message: 'The drive settings of this index could not be read. Check DRIVES and DRIVE_ID: each ID is the last part of the folder’s address.' });
+    const file = await this.file(this.drive.id);
     if (file.mimeType !== FOLDER_MIME || file.trashed) throw new HTTPException(503, { message: `“${this.drive.name}” must be an available Drive folder or shared drive.` });
     return file;
   }
-  async list(folderIds: string[], query = '', pageToken = '', orderBy = 'folder,name', pageSize = 50, fields = FILE_FIELDS): Promise<DriveListResponse> {
+  async list(folderIds: string[], query = '', pageToken = '', orderBy = 'folder,name', pageSize = 50, fields = FILE_FIELDS, where = VISIBLE): Promise<DriveListResponse> {
     const root = await this.root();
     const parents = folderIds.map(id => `'${quote(validId(id))}' in parents`).join(' or ');
     return this.json('/files', {
       includeItemsFromAllDrives: 'true', ...(root.driveId ? { corpora: 'drive', driveId: root.driveId } : { corpora: 'user' }),
-      q: `(${parents}) and ${VISIBLE}${query ? ' and ' + query : ''}`,
-      fields: `nextPageToken,files(${fields})`, pageSize: String(pageSize), orderBy, ...(pageToken ? { pageToken } : {})
+      q: `(${parents}) and ${where}${query ? ' and ' + query : ''}`,
+      fields: `nextPageToken,files(${fields})`, pageSize: String(pageSize), ...(orderBy ? { orderBy } : {}), ...(pageToken ? { pageToken } : {})
     });
   }
   /**
@@ -145,7 +164,12 @@ export class DriveClient {
     return { folder: located.file, breadcrumbs, path, drive: this.index };
   }
   /** The folder a write or upload targets (`hint` is the folder ID the page is showing). */
-  folderAt(value: unknown, hint?: unknown) { return this.resolve(value, hint); }
+  async folderAt(value: unknown, hint?: unknown) {
+    const found = await this.resolve(value, hint);
+    // The path alone could mean another folder by now, and a write must never land there.
+    if (hint && found.folder.id !== hint) throw new HTTPException(409, { message: 'This folder was moved or changed. Refresh the page and try again.' });
+    return found;
+  }
   /** Resolves a file path such as `/Folder/name.ext` (no trailing slash) inside this drive. */
   async fileAt(value: unknown, hint?: unknown) {
     if (typeof value !== 'string' || value.endsWith('/') || !value.startsWith('/')) throw new HTTPException(400, { message: 'Provide a file path.' });
@@ -159,9 +183,9 @@ export class DriveClient {
     }
     const slash = value.lastIndexOf('/'), parent = await this.resolve(value.slice(0, slash + 1));
     let name: string; try { name = decodeURIComponent(value.slice(slash + 1)); } catch { throw new HTTPException(400, { message: 'Invalid path encoding.' }); }
-    if (name.toLowerCase() === '.password') throw new HTTPException(404, { message: 'This file is no longer inside the index.' });
-    cleanName(name);
-    const found = await this.list([parent.folder.id], `name = '${quote(name)}'`, '', 'folder,name', 2);
+    if (name.trim().toLowerCase() === '.password') throw new HTTPException(404, { message: 'This file is no longer inside the index.' });
+    // A player or download manager asks for one file many times, a part at a time.
+    const found = await this.cache.remember(`name:${parent.folder.id}\0${name}`, () => this.list([parent.folder.id], `name = '${quote(name)}'`, '', 'folder,name', 2));
     if (!found.files.length) throw new HTTPException(404, { message: 'This file is no longer inside the index.' });
     return { file: found.files[0], parent, path: parent.path + encodeURIComponent(name) + (found.files[0].mimeType === FOLDER_MIME ? '/' : '') };
   }
@@ -176,12 +200,20 @@ export class DriveClient {
     }
     return { file, path: '/' + names.join('/') + (file.mimeType === FOLDER_MIME && names.length ? '/' : ''), drive: this.index, ancestors };
   }
-  /** Finds which configured drive holds an item, trying this drive first (Google Drive Index's id2path). */
-  async locate(id: string) {
-    const order = [this.index, ...settings(this.env).drives.map((_, i) => i).filter(i => i !== this.index)];
+  /** Finds which configured drive holds an item, trying this drive first (Google Drive Index's id2path). A shortcut gives the item it points to, if that is in the index too. */
+  async locate(id: string, follow = true): Promise<Awaited<ReturnType<DriveClient['contained']>>> {
+    const drives = settings(this.env).drives, home = drives.some(d => d.id === 'root') ? (await this.file('root')).id : '', roots = drives.map(d => d.id === 'root' ? home : d.id);
+    // The folders above the item, up to this drive's root if it is there. Above a shared folder Google answers 403 or 404.
+    const above = new Set<string>();
+    for (let next: string | undefined = validId(id); next && !above.has(next) && above.size <= 33 && !above.has(roots[this.index]);) {
+      let current: DriveFile;
+      try { current = await this.file(next); } catch (error) { if (error instanceof HTTPException && (error.status === 404 || error.status === 403)) break; throw error; }
+      above.add(next); next = current.parents?.[0];
+    }
+    const order = [this.index, ...drives.keys()].filter((index, i, all) => above.has(roots[index]) && all.indexOf(index) === i);
     for (const index of order) {
-      try { return await this.forDrive(index).contained(id); }
-      catch (error) { if (!(error instanceof HTTPException) || (error.status !== 404 && error.status !== 503)) throw error; }
+      try { const found = await this.forDrive(index).contained(id), target = follow && found.file.shortcutDetails?.targetId; return target ? await this.forDrive(index).locate(target, false) : found; }
+      catch (error) { if (!(error instanceof HTTPException) || (error.status !== 404 && error.status !== 503) || this.remaining() <= 0) throw error; }
     }
     throw new HTTPException(404, { message: 'Item not found inside this index.' });
   }
@@ -196,6 +228,7 @@ export class DriveClient {
   }
   invalidatePath(path: string) { this.cache.invalidatePath(path); }
   invalidateFolder(id: string) { this.cache.invalidateFolder(id); }
+  added() { this.cache.added(); }
   async sizes(files: DriveFile[]) {
     const revision = this.cache.revision;
     const roots = files.filter(file => file.mimeType === FOLDER_MIME);

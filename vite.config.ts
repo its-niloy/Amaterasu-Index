@@ -7,7 +7,7 @@ export default defineConfig({
   build: { outDir: '../dist/client', emptyOutDir: true },
   server: {
     proxy: {
-      '/api': workerProxy, '/raw': workerProxy, '/thumb': workerProxy, '/download.aspx': workerProxy, '/findpath': workerProxy, '/logout': workerProxy,
+      '/api': workerProxy, '/raw': workerProxy, '/thumb': workerProxy, '/download.aspx': workerProxy, '/findpath': workerProxy, '/logout': workerProxy, '/dav': workerProxy,
       // Google Drive Index addresses: pages come from Vite, files and API calls from the Worker.
       '^/\\d+:': {
         ...workerProxy,

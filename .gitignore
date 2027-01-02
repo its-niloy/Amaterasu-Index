@@ -1,5 +1,9 @@
 node_modules/
 dist/
+# A generated Worker and a Google key file hold secrets.
+/worker.js
+/generator/worker.js
+client_secret*.json
 .wrangler/
 .dev.vars*
 !.dev.vars.example

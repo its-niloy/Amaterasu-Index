@@ -26,7 +26,9 @@ test('the GDI-style settings block keeps every supplied value and means the same
   assert.match(source, /SHOW_QUOTA: false, +\/\/ /);
   assert.match(source, /FILES_PAGE_SIZE: 250, +\/\/ /);
   assert.match(source, /SHOW_FILE_SIZE: true, +\/\/ /);
-  assert.match(source, /INDEX_PUBLIC: false,/, 'visitor accounts make the index private');
+  assert.match(source, /INDEX_PUBLIC: "",/); assert.equal(settings(env as never).privateIndex, true, 'visitor accounts make the index private');
+  // Accounts added later in Cloudflare's dashboard must make it private too.
+  assert.equal(settings({ ...evaluate(configSource({})), INDEX_USERS: config.INDEX_USERS } as never).privateIndex, true);
 });
 
 test('every default shown in the block behaves like leaving the setting out', () => {
@@ -35,5 +37,5 @@ test('every default shown in the block behaves like leaving the setting out', ()
     same(env, config);
     for (const secret of ['GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'ADMIN_PASSWORD', 'INDEX_USERS', 'DRIVES']) assert.equal(env[secret], undefined, secret);
   }
-  assert.match(configSource({}), /INDEX_PUBLIC: true,/);
+  assert.match(configSource({ INDEX_PUBLIC: 'false' }), /INDEX_PUBLIC: false,/);
 });

@@ -11,6 +11,7 @@ import { quote } from './drive-client';
 import { settings } from '../settings';
 import { tokenKey } from './oauth';
 import { base64url, safeEqual, throttle } from '../middleware/auth';
+import { record } from './activity';
 
 const encoder = new TextEncoder();
 export const passwordCookie = (folderId: string) => 'amaterasu_fp_' + folderId;
@@ -18,11 +19,15 @@ export const passwordCookie = (folderId: string) => 'amaterasu_fp_' + folderId;
 /** The nearest folder in `chain` (root first) that holds a `.password` file, with its password. One Drive query, cached. */
 export async function protectingFolder(client: DriveClient, chain: string[]): Promise<{ folderId: string; password: string } | null> {
   if (!settings(client.env).folderPasswords || !chain.length) return null;
-  const ids = chain.slice(-32);
+  // A path has at most 32 folders below the drive's root.
+  const ids = chain.slice(-33);
   return client.cache.remember('pw:' + ids.join(','), async () => {
+    const { driveId } = await client.root();
     const found = await client.json<{ files: { id: string; parents?: string[] }[] }>('/files', {
       q: `name = '.password' and trashed = false and (${ids.map(id => `'${quote(id)}' in parents`).join(' or ')})`,
-      fields: 'files(id,parents)', pageSize: '50', includeItemsFromAllDrives: 'true', corpora: 'allDrives'
+      fields: 'files(id,parents)', pageSize: '50', includeItemsFromAllDrives: 'true',
+      // Across all drives at once Google may leave files out, and a missed password would open the folder.
+      ...(driveId ? { corpora: 'drive', driveId } : { corpora: 'user' })
     });
     for (const folderId of [...ids].reverse()) {
       const file = found.files.find(f => f.parents?.includes(folderId));
@@ -66,13 +71,29 @@ async function lockedTrees(client: DriveClient): Promise<Record<string, string[]
 }
 
 /**
- * Drops search results that sit inside a password-protected folder. `verified` is the breadcrumb chain the
- * visitor already passed `requireFolderAccess` for; locks on that chain stay open, every other lock hides its tree.
+ * Every folder this visitor may not look into. `verified` is the breadcrumb chain they already passed
+ * `requireFolderAccess` for, which proves only the nearest lock on it: a locked folder further up stays closed.
  */
+async function closedFolders(c: Context<AppEnv>, client: DriveClient, verified: string[]) {
+  if (c.get('admin') || !settings(c.env).folderPasswords) return new Set<string>();
+  const locks = await lockedTrees(client), nearest = verified.findLast(id => Object.hasOwn(locks, id)), open = new Set(nearest ? locks[nearest] : []);
+  return new Set(Object.entries(locks).flatMap(([lock, tree]) => lock === nearest ? [] : verified.includes(lock) ? tree.filter(id => !open.has(id)) : tree));
+}
+/** Drops search results that sit inside a password-protected folder. */
 export async function hideLocked(c: Context<AppEnv>, client: DriveClient, files: DriveFile[], verified: string[] = []) {
-  if (c.get('admin') || !settings(c.env).folderPasswords || !files.length) return files;
-  const hidden = new Set(Object.entries(await lockedTrees(client)).filter(([lock]) => !verified.includes(lock)).flatMap(([, tree]) => tree));
-  return files.filter(file => !file.parents?.some(parent => hidden.has(parent)));
+  if (!files.length) return files;
+  const closed = await closedFolders(c, client, verified);
+  return closed.size ? files.filter(file => !file.parents?.some(parent => closed.has(parent))) : files;
+}
+/** The folders whose contents may be measured: a locked folder's size stays as secret as its files. */
+export async function measurable(c: Context<AppEnv>, client: DriveClient, files: DriveFile[], verified: string[]) {
+  try { const closed = await closedFolders(c, client, verified); return files.filter(file => !closed.has(file.id)); }
+  catch (error) { if (error instanceof HTTPException && error.status === 422) return []; throw error; }
+}
+/** The chain to search a whole drive with: its top folder, if that has no password or this visitor typed it. */
+export async function openedRoot(c: Context<AppEnv>, client: DriveClient) {
+  const chain = [(await client.root()).id];
+  try { await requireFolderAccess(c, client, chain); return chain; } catch (error) { if (error instanceof HTTPException && error.status === 401) return []; throw error; }
 }
 
 async function proof(env: Env, folderId: string, password: string) {
@@ -80,13 +101,13 @@ async function proof(env: Env, folderId: string, password: string) {
   return base64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(folderId + '\0' + password))));
 }
 
+/** Whether this visitor typed the folder's password before. The proof changes with the password, so old unlocks stop working at once. */
+const opened = async (c: Context<AppEnv>, lock: { folderId: string; password: string }) => safeEqual(getCookie(c, passwordCookie(lock.folderId)) || '', await proof(c.env, lock.folderId, lock.password));
 /** Throws 401 unless this visitor unlocked the nearest protected folder (admins always pass). */
 export async function requireFolderAccess(c: Context<AppEnv>, client: DriveClient, chain: string[]) {
   if (c.get('admin')) return;
   const lock = await protectingFolder(client, chain);
-  if (!lock) return;
-  // The proof changes when the password changes, so old unlocks stop working at once.
-  if (await safeEqual(getCookie(c, passwordCookie(lock.folderId)) || '', await proof(c.env, lock.folderId, lock.password))) return;
+  if (!lock || await opened(c, lock)) return;
   throw new HTTPException(401, { message: 'This folder is password protected.', cause: { passwordRequired: true } });
 }
 
@@ -94,8 +115,10 @@ export async function requireFolderAccess(c: Context<AppEnv>, client: DriveClien
 export async function unlockFolder(c: Context<AppEnv>, client: DriveClient, chain: string[], password: string) {
   const lock = await protectingFolder(client, chain);
   if (!lock) return false;
+  // Google Drive Index apps send the password with every listing, which must not count as guessing.
+  if (await opened(c, lock)) return true;
   await throttle(c);
-  if (!await safeEqual(password, lock.password)) throw new HTTPException(401, { message: 'That password is not correct.', cause: { passwordRequired: true } });
+  if (!await safeEqual(password, lock.password)) { record(c, 'sign-in-failed', [{}], 'Folder password'); throw new HTTPException(401, { message: 'That password is not correct.', cause: { passwordRequired: true } }); }
   setCookie(c, passwordCookie(lock.folderId), await proof(c.env, lock.folderId, lock.password), { path: '/', httpOnly: true, secure: true, sameSite: 'Lax', maxAge: settings(c.env).sessionSeconds });
   return true;
 }

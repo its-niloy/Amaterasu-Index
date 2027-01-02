@@ -13,10 +13,10 @@ import { deleteCookie } from 'hono/cookie';
 import type { AppEnv } from '../types';
 import { FOLDER_MIME, type DriveFile } from '../../shared/types';
 import type { DriveClient } from '../services/drive-client';
-import { readJson, validId } from '../services/drive-client';
+import { readBody, readJson, validId } from '../services/drive-client';
 import { settings } from '../settings';
-import { brand } from '../brand';
-import { downloadLink, verifyDownload } from '../services/links';
+import { shell } from '../brand';
+import { downloadLinks, verifyDownload } from '../services/links';
 import { COOKIE, VIEWER_COOKIE } from '../middleware/auth';
 import { requireFolderAccess, unlockFolder } from '../services/folder-passwords';
 import { streamFile } from './media';
@@ -31,22 +31,21 @@ const page = (title: string, text: string, status: number, link?: string) => new
 async function body(c: Context<AppEnv>): Promise<Record<string, unknown>> {
   const type = c.req.header('Content-Type') || '';
   if (/application\/json/i.test(type)) return readJson(c.req.raw);
-  if (/form/i.test(type)) { const form = await c.req.raw.formData(); return Object.fromEntries([...form.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : ''])); }
+  if (/form/i.test(type)) { const bytes = await readBody(c.req.raw), form = await new Response(bytes, { headers: { 'Content-Type': type } }).formData().catch(() => { throw new HTTPException(400, { message: 'Send a valid form.' }); }); return Object.fromEntries([...form.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : ''])); }
   return {};
 }
-/** One file in Google Drive Index's listing shape, with its signed download link. */
-async function gdiFile(c: Context<AppEnv>, file: DriveFile) {
-  const s = settings(c.env), folder = file.mimeType === FOLDER_MIME;
-  const extension = /\.([^.]+)$/.exec(file.name)?.[1];
+/** Files in Google Drive Index's listing shape, with their signed download links. */
+async function gdiFiles(c: Context<AppEnv>, files: DriveFile[]) {
+  const link = await downloadLinks(c);
+  return Promise.all(files.map(file => gdiFile(file, link)));
+}
+async function gdiFile(file: DriveFile, link: (id: string) => Promise<string>) {
+  const folder = file.mimeType === FOLDER_MIME, extension = /\.([^.]+)$/.exec(file.name)?.[1];
   return {
     id: file.id, name: file.name, mimeType: file.mimeType, size: file.size, modifiedTime: file.modifiedTime, driveId: file.driveId,
     ...(extension && !folder ? { fileExtension: extension } : {}),
-    link: folder ? null : (s.downloadOrigin || '') + await downloadLink(c, file.id)
+    link: folder ? null : await link(file.id)
   };
-}
-/** The app itself (index.html), branded, for any page address. */
-async function shell(c: Context<AppEnv>) {
-  return brand(c.env, await c.env.ASSETS.fetch(new Request(new URL('/', c.req.url), { headers: { Accept: 'text/html' } })));
 }
 /** Blocks hotlinking of files: the request must come from this site, or follow a click on its "Continue" page. */
 function directLinkBlocked(c: Context<AppEnv>) {
@@ -94,7 +93,7 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
       if (!q) return c.json({ nextPageToken: null, curPageIndex: 0, data: { files: [] } });
       const filters = searchFilters(q);
       const result = await searchDrive(c, client, filters.query, String(input.page_token || ''), s.searchPageSize);
-      const files = await Promise.all(result.files.map(async f => ({ ...await gdiFile(c, f), rootIdx: index })));
+      const files = (await gdiFiles(c, result.files)).map(f => ({ ...f, rootIdx: index }));
       return c.json({ nextPageToken: result.nextPageToken || null, curPageIndex: Number(input.page_index) || 0, data: { files } });
     }
     if (name === 'id2path' && method === 'POST') {
@@ -108,14 +107,14 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
       if (located.file.mimeType === FOLDER_MIME && input.type === 'folder') {
         await requireFolderAccess(c, scoped, [...located.ancestors, located.file.id]);
         const list = await scoped.list([located.file.id], '', String(input.page_token || ''), 'folder,name', s.pageSize);
-        return c.json({ nextPageToken: list.nextPageToken || null, curPageIndex: Number(input.page_index) || 0, data: { files: await Promise.all(list.files.map(f => gdiFile(c, f))) } });
+        return c.json({ nextPageToken: list.nextPageToken || null, curPageIndex: Number(input.page_index) || 0, data: { files: await gdiFiles(c, list.files) } });
       }
       await requireFolderAccess(c, scoped, located.ancestors);
-      return c.json({ ...await gdiFile(c, located.file), path: `/${located.drive}:${located.path}` });
+      return c.json({ ...(await gdiFiles(c, [located.file]))[0], path: `/${located.drive}:${located.path}` });
     }
     if (name === 'quota' && get) {
       if (!s.display.showQuota && !c.get('admin')) return c.json({ error: 'Storage information is hidden on this index.' }, 404);
-      return c.json(await client.cache.remember('quota', () => client.json('/about', { fields: 'storageQuota,user(displayName,emailAddress)' })));
+      return c.json(await client.cache.remember('quota', () => client.json('/about', { fields: 'storageQuota' })));
     }
     return c.redirect('/0:/', 302);
   }
@@ -141,11 +140,11 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
         throw error;
       }
       const list = await client.cache.remember(`gdi:${resolved.folder.id}:${input.page_token || ''}`, () => client.list([resolved.folder.id], '', String(input.page_token || ''), 'folder,name,modifiedTime desc', s.pageSize));
-      return c.json({ nextPageToken: list.nextPageToken || null, curPageIndex: Number(input.page_index) || 0, data: { files: await Promise.all(list.files.map(f => gdiFile(c, f))) } });
+      return c.json({ nextPageToken: list.nextPageToken || null, curPageIndex: Number(input.page_index) || 0, data: { files: await gdiFiles(c, list.files) } });
     }
     const found = await client.fileAt(relative, input.id);
     await requireFolderAccess(c, client, found.parent.breadcrumbs.map(b => b.id));
-    return c.json(await gdiFile(c, found.file));
+    return c.json((await gdiFiles(c, [found.file]))[0]);
   }
   if (!get) throw new HTTPException(405, { message: 'Method not allowed.' });
   // Folders and `?a=` addresses are pages of the app; anything else is the file itself.

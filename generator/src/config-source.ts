@@ -37,7 +37,7 @@ const groups: { title: string; fields: [string, Value, string][] }[] = [
     ['ADMIN_PASSWORD', '', 'Admin password, 12+ characters. Keep private. "" turns password sign-in off']
   ] },
   { title: 'Visitor access and Google sign-in', fields: [
-    ['INDEX_PUBLIC', true, 'false = visitors must sign in'],
+    ['INDEX_PUBLIC', '', '"" = public until you add visitor accounts; true or false to decide yourself'],
     ['INDEX_USERS', [], 'Visitor accounts: { username: "...", password: "..." } each. Keep private'],
     ['PROTECT_FILE_LINK', false, 'File links need a sign-in too'],
     ['SESSION_DAYS', 0, 'Days to stay signed in; 0 = 8 hours, up to 90'],
@@ -51,6 +51,7 @@ const groups: { title: string; fields: [string, Value, string][] }[] = [
     ['DISABLE_VIDEO_DOWNLOAD', false, 'Hide video downloads; playback still works'],
     ['DISABLE_AUDIO_DOWNLOAD', false, 'Hide audio downloads; playback still works'],
     ['DOWNLOAD_ORIGIN', '', 'Second Worker for downloads, https://...'],
+    ['WEBDAV', false, 'Read-only network folder at /dav/ for TVs, VLC and Kodi'],
     ['DEBUG', false, 'Write error details to Cloudflare logs']
   ] },
   { title: 'Google Drive Index options', fields: [
@@ -81,7 +82,7 @@ export function toEnv(config: Record<string, unknown>): Record<string, string> {
 /** A supplied text setting, in the form its default has. */
 function typed(key: string, text: string, fallback: Value): Value {
   if (JSON_KEYS.has(key)) { try { return JSON.parse(text); } catch { return text; } }
-  if (typeof fallback === 'boolean' && (text === 'true' || text === 'false')) return text === 'true';
+  if ((typeof fallback === 'boolean' || key === 'INDEX_PUBLIC') && (text === 'true' || text === 'false')) return text === 'true';
   if (typeof fallback === 'number' && /^\d+$/.test(text)) return Number(text);
   return text;
 }
@@ -101,14 +102,11 @@ function literal(value: unknown, indent: string): string {
 
 /** The settings object, with the same meaning for the Worker as `config`. */
 export function configSource(config: Record<string, string>): string {
-  // Public unless the supplied settings already make the index private (worker/settings.ts `privateIndex`; the tests compare both).
-  const viewers = config.INDEX_PASSWORD || (typed('INDEX_USERS', config.INDEX_USERS || '[]', []) as unknown[]).length || (config.GOOGLE_LOGIN === 'true' && config.GOOGLE_LOGIN_USERS);
-  const defaults: Record<string, Value> = { INDEX_PUBLIC: config.INDEX_PUBLIC !== 'false' && (config.INDEX_PUBLIC === 'true' || !viewers) };
   const lines = ['{'], remaining = new Set(Object.keys(config));
   for (const group of groups) {
     lines.push('', `  // ── ${group.title} ${'─'.repeat(Math.max(3, 60 - group.title.length))}`);
     for (const [key, fallback, note] of group.fields) {
-      const value = Object.hasOwn(config, key) ? typed(key, config[key], fallback) : defaults[key] ?? fallback;
+      const value = Object.hasOwn(config, key) ? typed(key, config[key], fallback) : fallback;
       const [first, ...rest] = `${name(key)}: ${literal(value, '  ')},`.split('\n');
       lines.push(('  ' + first).padEnd(42) + ' // ' + note, ...rest);
       remaining.delete(key);

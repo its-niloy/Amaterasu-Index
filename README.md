@@ -5,7 +5,7 @@
 Browse · Stream · Share: one Cloudflare Worker, no server to babysit.
 
 <p align="center">
-  <a href="#"><img src="https://img.shields.io/badge/Version-0.1.0-F05A28?style=for-the-badge&logo=rocket&logoColor=white" alt="Version 0.1.0"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-0.2.0-F05A28?style=for-the-badge&logo=rocket&logoColor=white" alt="Version 0.2.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-FF8C00?style=for-the-badge" alt="AGPL-3.0 license"></a>
   <a href="#"><img src="https://img.shields.io/badge/Runs_On-Cloudflare_Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Runs on Cloudflare Workers"></a>
   <br>
@@ -53,7 +53,7 @@ Browse · Stream · Share: one Cloudflare Worker, no server to babysit.
 
 **Amaterasu Index** turns a Google Drive (or several) into a fast, beautiful website that anyone can browse, without giving anyone access to your Google account.
 
-It runs as a single **Cloudflare Worker**. There's no VPS, no database and no container. Your files stay in Google Drive; the Worker fetches them on demand, streams downloads, and keeps your Google credentials on the server side where visitors can never see them.
+It runs as a single **Cloudflare Worker**. There's no VPS, no container and no database to run (one optional page, [Activity history](#activity-history), can use Cloudflare's free one). Your files stay in Google Drive; the Worker fetches them on demand, streams downloads, and keeps your Google credentials on the server side where visitors can never see them.
 
 Use it to:
 
@@ -77,7 +77,7 @@ The interface uses the **Amaterasu** design system: Mona Sans type, the Blackfla
 <td width="50%" valign="top">
 
 <h3>🗂 An explorer that feels native</h3>
-<p>List and grid views, sorting, folder sizes, instant search suggestions, <b>Ctrl+F</b> to search, multi-select, and previews for video, audio, images, PDFs, text and Markdown.</p>
+<p>List and grid views, sorting, folder sizes, instant search suggestions, <b>Ctrl+F</b> to search, multi-select, favourites, and previews for video, audio, images, PDFs, Office files, text and Markdown.</p>
 
 </td>
 <td width="50%" valign="top">
@@ -97,7 +97,7 @@ The interface uses the **Amaterasu** design system: Mona Sans type, the Blackfla
 <td width="50%" valign="top">
 
 <h3>🛠 An admin workshop</h3>
-<p>Resumable uploads (two at a time, up to 95 MiB per chunk), new folders, rename, move and trash, all inside your chosen folder and nowhere else.</p>
+<p>Resumable uploads (up to six files at a time, in parts of up to 95 MiB), new folders, rename, move and trash, all inside your chosen folder and nowhere else.</p>
 
 </td>
 </tr>
@@ -107,12 +107,12 @@ The interface uses the **Amaterasu** design system: Mona Sans type, the Blackfla
 
 | Category | Features |
 |---|---|
-| **🧭 Browsing** | List and grid views · sort by name, size or date · folder sizes · breadcrumbs · per-row action menu on phones · "Download links" export for a whole folder |
-| **🔍 Search** | Live suggestions as you type · filters like `type:video` and `size:>100MB` · subfolder search · optional search across every drive at once |
-| **👀 Previews** | Video and audio players · images · PDFs · text and Markdown (active HTML disabled) · Google Docs, Sheets and Slides as Office or PDF downloads |
+| **🧭 Browsing** | List and grid views · sort by name, size or date · folder sizes · breadcrumbs · per-row action menu on phones · "Download links" export for a whole folder · favourites and **Continue watching** on the home page (kept in the visitor's browser) · **Recently added** · Drive shortcuts · installs as an app |
+| **🔍 Search** | Live suggestions as you type · filters like `type:video`, `size:>100MB` and `after:2026-01` · search inside documents · date filter and sorting · past searches · subfolder search · optional search across every drive at once |
+| **👀 Previews** | Video and audio players that keep playing while you browse · Word, Excel and PowerPoint, drawn in the browser · images · PDFs · text and Markdown (active HTML disabled) · Google Docs, Sheets and Slides as Office or PDF downloads |
 | **📥 Downloads** | Streamed through the Worker · resumable (range requests) · multi-select download · optional separate download domain with expiring signed links · video or audio downloads can be turned off |
-| **📤 Admin tools** | Resumable chunked uploads · create folders · rename · move · trash (restorable from Google Drive for 30 days) · works only with full Drive access · **Storage map** of what takes up space (read-only indexes too) |
-| **👥 Access** | Public or private · any number of visitor accounts · Google sign-in for emails or `@domains` · Google accounts as admins · session length from 8 hours to 90 days |
+| **📤 Admin tools** | Resumable chunked uploads · upload from a link · guest links with an end date and password · **Activity history** of sign-ins, downloads and changes (needs a free D1 database) · create folders · rename · move · trash with **Undo** (restorable from Google Drive for 30 days) · works only with full Drive access · **Storage map** of what takes up space (read-only indexes too) |
+| **👥 Access** | Public or private · any number of visitor accounts · Google sign-in for emails or `@domains` · Google accounts as admins · session length from 8 hours to 90 days · optional read-only WebDAV for TVs, VLC and Kodi |
 | **🎨 Look** | Dark, light or match-device default · seven accent tints · hide sizes, dates or storage · show a folder's `README.md` · custom footer and "Request access" link |
 | **☁ Deployment** | One paste-in `worker.js` from the generator · or Wrangler · or GitHub Actions on every push · no database, no server |
 | **🧾 Operations** | Debug logs to the Cloudflare dashboard · request budgets that keep Workers Free plans happy · settings overridable from Cloudflare Variables without regenerating |
@@ -250,13 +250,14 @@ npx wrangler secret put ADMIN_PASSWORD        # optional: turns on admin sign-in
 # Check everything, then deploy
 npm run check
 npm test
+npm run build
 npx wrangler deploy --dry-run
 npm run deploy
 ```
 
 - **`npm run deploy`**: builds the interface, then runs `wrangler deploy`.
 - **`DRIVE_ID`**: a folder ID, a shared drive ID, or `root`. Older setups using `DRIVE_ROOT_ID` should rename it.
-- Add any [optional settings](#configuration-reference) as Variables or Secrets.
+- Add any [optional settings](#configuration-reference) as Variables or Secrets. Variables added in the dashboard survive each deploy; a name that is also listed under `vars` in `wrangler.jsonc` goes back to the value there.
 
 #### Method C: GitHub Actions
 
@@ -312,7 +313,7 @@ Every setting is a Worker Variable (or Secret). The generator fills them in for 
 |---|---|---|---|
 | `ADMIN_USERNAME` | text | `admin` | Admin username. |
 | `ADMIN_PASSWORD` 🔒 | text | n/a | Turns on admin password sign-in. |
-| `INDEX_PUBLIC` | `true` \| `false` | public | `false` makes the index private. |
+| `INDEX_PUBLIC` | `true` \| `false` | public | `false` makes the index private. A value that isn't readable also makes it private, and so does a broken `INDEX_USERS`. |
 | `INDEX_USERS` 🔒 | JSON | n/a | `[{"username":"ana","password":"…"}]` visitor accounts. Any account makes the index private. |
 | `INDEX_USERNAME` / `INDEX_PASSWORD` 🔒 | text | `viewer` / n/a | A single visitor account (older setups). Still supported. |
 | `PROTECT_FILE_LINK` | `true` | off | Direct file and thumbnail links also need a sign-in (download managers can use HTTP Basic auth). |
@@ -332,7 +333,7 @@ Every setting is a Worker Variable (or Secret). The generator fills them in for 
 | `SHOW_FILE_SIZE` | `false` | shown | Hides sizes and skips folder totals (saves Drive requests). |
 | `SHOW_MODIFIED` | `false` | shown | Hides modified dates. |
 | `SHOW_QUOTA` | `false` | shown | Hides storage usage from visitors. Admins still see it. |
-| `RENDER_README` | `true` | off | Shows a folder's `README.md` under its files. |
+| `RENDER_README` | `false` | on | Shows a folder's `README.md` under its files. |
 | `FOOTER_TEXT` / `FOOTER_LINK` | text / URL | n/a | Your name or company in the footer, optionally linked. |
 | `CONTACT_LINK` | URL or email | n/a | Footer "Contact" and the sign-in page's **Request access** link. |
 | `SHOW_CREDIT` | `false` | shown | Hides "Powered by Amaterasu Index". |
@@ -345,6 +346,7 @@ Every setting is a Worker Variable (or Secret). The generator fills them in for 
 | `DISABLE_VIDEO_DOWNLOAD` | `true` | off | No download buttons for video; playback still works. Admins can always download. |
 | `DISABLE_AUDIO_DOWNLOAD` | `true` | off | The same for audio. |
 | `DOWNLOAD_ORIGIN` | `https://` URL | n/a | A second Worker running the same code. Download buttons use it, with signed links valid for `LINK_EXPIRY_DAYS` (7 days by default). |
+| `WEBDAV` | `true` | off | Opens the index as a read-only network folder at `https://your-index/dav/`. See [Open it on a TV or in VLC](#webdav). |
 | `DEBUG` | `true` | off | Writes error details to **Workers → your Worker → Logs**. Visitors never see them. |
 
 ### 6. Google Drive Index options
@@ -360,7 +362,7 @@ The same switches the original [Google Drive Index](https://gitlab.com/GoogleDri
 | `LINK_IP_LOCK` | `enable_ip_lock` | off | A `/download.aspx` link only works from the IP address it was made for. |
 | `DISABLE_ANONYMOUS_DOWNLOAD` | `disable_anonymous_download` | off | On a private index, `/download.aspx` links also need a sign-in. |
 | `CORS_DOWNLOADS` | `enable_cors_file_down` | off | Lets other websites fetch files (`Access-Control-Allow-Origin: *`). |
-| `DIRECT_LINK_PROTECTION` | `direct_link_protection` | off | File links only work when opened from this site; others see a "Continue" page. |
+| `DIRECT_LINK_PROTECTION` | `direct_link_protection` | off | File addresses like `/0:/Folder/file.mkv` only work when opened from this site; others see a "Continue" page. `/download.aspx`, guest and `/raw` links aren't affected. |
 | `BLOCKED_REGIONS` | `blocked_region` | n/a | Country codes to refuse, e.g. `CN,RU`. |
 | `BLOCKED_ASNS` | `blocked_asn` | n/a | Network (ASN) numbers to refuse. |
 | `RENDER_HEAD_MD` | `render_head_md` | on | Shows a folder's `HEAD.md` above its files (`false` hides it). |
@@ -397,7 +399,7 @@ Google Docs, Sheets and Slides download as Office files by default; add `?fmt=pd
 - 🔁 **Google sign-in:** the callback moves from `/google_callback` to `/api/auth/google/callback`. Add the new address to your OAuth client before switching, or sign-in fails with a redirect mismatch.
 - 🆔 **File IDs:** API responses carry the real Drive file ID, where GDI encrypts it. Files still only open inside your configured drives.
 - 🚫 **Not supported:** sign-up, users stored in KV, D1 or PostgreSQL (`login_database`), one session per user (`single_session`), sign-out on IP change (`ip_changed_action`), the form-based `POST /login`, `/copy`, opening files outside your drives through `/fallback`, Bootswatch themes, player choice and logo/poster settings. Move users into `INDEX_USERS` or Google sign-in.
-- 🙈 **Hidden like in GDI:** Drive shortcuts, Google Forms and Google Sites never appear in listings or search.
+- 🙈 **Hidden like in GDI:** Google Forms and Google Sites never appear in listings or search. Drive shortcuts appear in the index when what they point to is inside one of your drives, but not in the GDI JSON answers or WebDAV.
 
 ---
 
@@ -414,7 +416,10 @@ Type in the top bar for instant suggestions, or press **Enter** for the full res
 | `"summer 2024"` | That exact phrase |
 | `type:video` | Only videos. Also `folder`, `image`, `audio`, `pdf`, `document` |
 | `size:>100MB` | Files over 100 MiB. Also `<`, `>=`, `<=`, `=` with `B` `KB` `MB` `GB` `TB` |
+| `after:2026-01-15` `before:2026-03` | Changed on or after a date, or before one. A year or a month works too |
 | `report type:pdf size:<5MB` | Combine them freely |
+
+On the results page, **Look in: Names and contents** also searches the text inside documents, PDFs and other files Google has read. Google puts the best matches first there, so those results can't be sorted.
 
 Search covers the open folder by default. Tick **Include subfolders** to go deeper, or turn on [search across every drive](#2-drives).
 
@@ -424,7 +429,36 @@ Tick files in list or grid view and a toolbar appears: download them all, copy s
 
 ### 📤 Upload (admins)
 
-Sign in, open a folder, then **Upload files**. Uploads run two at a time, survive network hiccups, and can be paused or cancelled. Keep the tab open until they finish. If it closes or reloads, add the same files to the same folder within six days and they continue from where Drive left off.
+Sign in, open a folder, then **Upload files**. Up to six files go at once (three when they are large), a dropped connection is picked up again by itself, and each one can be paused or cancelled. Keep the tab open until they finish. If it closes or reloads, add the same files to the same folder within six days and they continue from where Drive left off.
+
+**From a link:** paste an `https://` address under **Or upload from a link** and the file goes straight from that website to Drive, in parts of 32 to 95 MiB. The tab has to stay open. The website must say how big the file is; if it can't send a file in parts, the limit is 95 MiB. Links that need a sign-in there, and torrents, don't work.
+
+### 🔗 Guest links (admins)
+
+Open a file's preview and choose **Create guest link**, or tick one file or folder in a list and choose **Guest link**. The person you send it to can open just that item without signing in, even on a private index. Each link has a last day (up to a year) and can have its own password. Nothing is stored, so one link can't be switched off on its own: move the item to trash, or change `ADMIN_PASSWORD` to end every guest link.
+
+<a id="webdav"></a>
+### 📺 Open it on a TV or in VLC
+
+Set `WEBDAV` to `true`, then add `https://your-index/dav/` as a WebDAV (HTTPS) folder in Kodi, VLC, Infuse or a file manager. On a private index, sign in with a visitor account or the admin name and password; "Continue with Google" can't be used there. It is read-only. Google Docs and Drive shortcuts are left out, and folders with their own password can't be opened there.
+
+<a id="activity-history"></a>
+### 🕘 Activity history (admins)
+
+**Activity history** in the sidebar lists who did what in the index, newest first: sign-ins (and failed ones), downloads, uploads, new folders, renames, moves, copies, trash, restores, new guest links and errors. Filter it by kind, and click an item to open it. **Last 24 hours** at the top counts each kind of action by administrators, visitor accounts and guests, with the total size of downloads and uploads.
+
+It needs somewhere to be kept, so it stays empty until you connect a free Cloudflare D1 database:
+
+1. In the Cloudflare dashboard, open **D1 SQL database**, select **Create Database** and give it any name.
+2. Open **Workers & Pages**, choose your Worker, then **Bindings → Add binding → D1 database**. Type `ACTIVITY` as the variable name and choose the database.
+
+With Wrangler or GitHub Actions, run `npx wrangler d1 create amaterasu-activity` and fill in the `d1_databases` lines in `wrangler.jsonc` instead. A binding added only in the dashboard is removed by the next deploy. If a GitHub deploy is refused after this, give its API token the **D1 Edit** permission. Using a separate download domain? Connect the same database to that Worker too, or its downloads aren't listed.
+
+- Recording starts when the database is connected. Entries are kept for 90 days; downloads, errors and failed sign-ins also stop at about the last 50,000 entries.
+- Network (IP) addresses are never saved. Without a sign-in, a download only says "Someone not signed in".
+- Playing or previewing a file isn't a download. WebDAV apps don't say which they are doing, so there both are listed. Repeats of one download within an hour are listed once, and its full size is counted even if it was stopped early. The same error is listed once a minute.
+- Changes made directly in Google Drive don't appear, and neither do wrong passwords on file links opened by download managers.
+- Tell your visitors if your local rules require it: signed-in names are stored next to what they download.
 
 ### 🗺 Storage map (admins)
 
@@ -446,9 +480,11 @@ Trash is the only way to delete here, and space is freed once Google Drive's tra
 - 🧱 **Locked to your folders.** Requests for files outside the configured drives are refused, even if someone guesses an ID. Moves can't escape either.
 - 🍪 **Signed sessions.** Admin and visitor cookies are HMAC-SHA256 signed, `Secure`, `HttpOnly` and `SameSite=Lax`. Changing a password or removing an account signs that person out immediately.
 - 🛂 **Cross-site requests refused.** Every change must come from your own site.
-- 🐢 **Password guessing is slowed.** Admin, visitor and folder-password sign-ins allow 10 tries a minute per IP (the `LOGIN_LIMITER` binding in `wrangler.jsonc`). HTTP Basic sign-in on file links isn't limited, because download managers send many requests at once.
+- 🐢 **Password guessing is slowed.** Admin, visitor and folder-password sign-ins allow 10 tries a minute per IP (the `LOGIN_LIMITER` binding in `wrangler.jsonc`). WebDAV sign-ins and guest link passwords count too. A Worker pasted into the dashboard has no such binding, so it counts tries in memory, separately in each running copy. HTTP Basic sign-in on file links isn't limited, because download managers send many requests at once.
 - 🔒 **Folder passwords cover search.** Search never shows files from a locked folder unless you're already inside it.
 - 🔗 **Signed `/download.aspx` links** work for one file and expire after `LINK_EXPIRY_DAYS` (7 days by default). Changing a folder password doesn't cancel links already handed out.
+- 🎟 **Guest links carry their own permission.** The item, last day and password are sealed inside the link with a key made from your credentials. A link opens that item and what is inside it, except folders with their own password.
+- 🌍 **Uploads from a link are checked.** Only public `https://` names are fetched, every redirect is checked again, and no cookie or token is sent to the other website.
 - 🪄 **The generator keeps nothing.** It's a static page: keys stay in your tab, go only to Google, and disappear when you close it.
 - 🙈 **Debug output stays private.** Error details go to your Cloudflare logs, never to visitors.
 
@@ -464,16 +500,18 @@ Trash is the only way to delete here, and space is freed once Google Drive's tra
 <summary><b>Open the fine print</b></summary>
 <br>
 
-- **Routing:** with Wrangler, only `/api/*`, `/raw/*` and `/thumb/*` run the Worker first; pages and assets come straight from Workers Static Assets. The generated single-file Worker serves its built-in interface itself.
-- **Caching:** listings and path lookups are cached in memory for 30 seconds. Any change you make clears them at once. Other Worker instances may keep their own copy until it expires.
+- **Routing:** with Wrangler, `/api/*`, `/raw/*`, `/thumb/*`, `/dav/*` and drive addresses like `/0:/` run the Worker first; pages and assets come straight from Workers Static Assets. The generated single-file Worker serves its built-in interface itself.
+- **Caching:** listings are cached in memory for 30 seconds, and file details and path lookups for up to 5 minutes. Any change you make here clears what it affects at once; a file renamed or moved in Google Drive itself can take that long to show. Other Worker instances may keep their own copy until it expires.
 - **Request budget:** each request makes at most 48 calls to Google, including token refreshes and retries. That keeps the Workers Free plan's limits comfortable.
 - **Folder sizes:** totals read up to 40 pages of results (50 folders per query). Very large folders show a dash instead of a guess.
-- **Storage map:** each scan step is one request that reads up to 1,000 items, four at a time, so a drive with 100,000 files takes at least 100 requests. If Google limits requests, the scan waits and retries. Shortcuts, Forms and Sites are left out, as everywhere else, and so are files in the trash, so the total can be lower than Google's storage figure.
+- **Storage map:** each scan step is one request that reads up to 1,000 items, four at a time, so a drive with 100,000 files takes at least 100 requests. If Google limits requests, the scan waits and retries. Shortcuts, Forms and Sites are left out, and so are files in the trash, so the total can be lower than Google's storage figure.
 - **Search scope:** subfolder search is bounded; an overly large scope asks you to open a narrower folder. Drive can't filter by size itself, so size filters apply page by page. Use **Load more results** if a page comes back empty.
 - **Bulk actions:** the server accepts 12 items per request; the browser sends bigger selections in batches and reports each item's result.
-- **Uploads:** chunks grow 16 → 32 → 64 → 95 MiB (95 MiB = 99,614,720 bytes, under a 100 MB request cap). Each chunk streams straight through with one outbound request. A file stops retrying after five failed attempts.
-- **Downloads:** range and conditional headers are forwarded, so players can seek and downloads can resume. Google Docs, Sheets and Slides export to Office formats (PDF also available). **Download links** lists direct URLs for a folder instead of building a ZIP.
-- **Previews:** text previews stop at 5 MiB; Markdown never runs embedded HTML.
+- **Uploads:** parts start at 32 MiB and grow to 95 MiB (99,614,720 bytes, under a 100 MB request cap) while the connection keeps up, and shrink to 8 MiB after repeated failures. Each part streams straight through with one outbound request. A part that stops moving for two minutes is sent again, an offline browser waits until it is back, and a file gives up after nine failed attempts in a row. One file goes up one part at a time, because Google Drive only accepts parts in order.
+- **Downloads:** range and conditional headers are supported, so players can seek, download managers can use several connections, and a broken download resumes only if the file hasn't changed. Google Docs, Sheets and Slides export to Office formats (PDF also available). **Download links** lists direct URLs for a folder instead of building a ZIP.
+- **Previews:** text previews stop at 5 MiB; Markdown never runs embedded HTML. Office files are opened in the browser, up to 40 MiB. Sheets show the first 2,000 rows and 100 columns with saved values (formulas aren't recalculated), and slides leave out charts, animations and special shapes. Older `.doc`, `.xls` and `.ppt` files have to be downloaded.
+- **Shortcuts:** each one is looked up on its own, so a folder with many of them may show only the first ones and say so.
+- **WebDAV:** a folder shows up to 10,000 items.
 
 </details>
 
@@ -485,7 +523,6 @@ Trash is the only way to delete here, and space is freed once Google Drive's tra
 ```bash
 npm ci
 cp .dev.vars.example .dev.vars     # add your own Google credentials
-npm run types
 npm run build
 npm run dev:worker                 # app + API on http://localhost:8787
 
@@ -498,7 +535,7 @@ npm run dev                        # http://127.0.0.1:5173 (proxies the API)
 | Command | What it checks |
 |---|---|
 | `npm run check` | Svelte and TypeScript |
-| `npm test` | API, auth, caching, uploads, drives, sign-in, option and storage map tests |
+| `npm test` | API, auth, caching, uploads, drives, sign-in, option, storage map, guest link, WebDAV and link upload tests |
 | `npx wrangler deploy --dry-run` | That the Worker bundles and its bindings are valid |
 | `cd generator && npm test` | The single-file Worker the generator produces |
 
@@ -534,10 +571,10 @@ Three things must line up: you're signed in as admin, the index uses **Full acce
 </details>
 
 <details>
-<summary><b>"Two folders share this name."</b></summary>
+<summary><b>Two folders have the same name. Which one opens?</b></summary>
 <br>
 
-Paths are built from folder names, so two sibling folders with the same name are ambiguous. Rename one of them in Google Drive.
+The one you click. The index adds the folder's ID to the address when names repeat. An address you type by hand, or a WebDAV app, has only the name to go by, so rename one of them in Google Drive if you use those.
 
 </details>
 

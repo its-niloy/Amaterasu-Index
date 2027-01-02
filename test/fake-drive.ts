@@ -12,6 +12,8 @@ export function fakeDrive() {
     { id: 'outside', name: 'private.txt', mimeType: 'text/plain', parents: ['outside-root'], size: '9' },
     { id: 'outside-root', name: 'Outside', mimeType: FOLDER_MIME }
   ];
+  /** Text inside documents, by file ID, for `fullText` searches. */
+  const texts: Record<string, string> = {};
   const calls: { url: URL; init: RequestInit }[] = [];
   let uploadSequence = 0;
   const sessions = new Map<string, { committed: number; total: number; parent: string; name: string; type: string; file?: DriveFile }>();
@@ -43,8 +45,14 @@ export function fakeDrive() {
       const parents = [...q.matchAll(/'([^']+)' in parents/g)].map(m => m[1]);
       const equal = /name = '((?:\\.|[^'])*)'/.exec(q)?.[1]?.replace(/\\(.)/g, '$1');
       const contains = [...q.matchAll(/name contains '((?:\\.|[^'])*)'/g)].map(m => m[1].replace(/\\(.)/g, '$1'));
+      const inside = [...q.matchAll(/fullText contains '((?:\\.|[^'])*)'/g)].map(m => m[1].replace(/\\(.)/g, '$1').replace(/^"|"$/g, ''));
+      const since = /modifiedTime >= '([^']+)'/.exec(q)?.[1], until = /modifiedTime < '([^']+)'/.exec(q)?.[1], order = url.searchParams.get('orderBy') || '';
+      // As Google does: relevance is the only order for a search inside documents.
+      if (inside.length && order) return Response.json({ error: 'Sorting is not supported for queries with fullText terms.' }, { status: 403 });
       const mime = /mimeType = '([^']+)'/.exec(q)?.[1], excludedMimes = [...q.matchAll(/mimeType != '([^']+)'/g)].map(m => m[1]), mimePart = /mimeType contains '([^']+)'/.exec(q)?.[1];
-      const found = files.filter(f => !f.trashed && f.name !== '.password' && f.parents?.some(p => parents.includes(p)) && (!equal || f.name === equal) && contains.every(s => f.name.includes(s)) && (!mime || f.mimeType === mime) && !excludedMimes.includes(f.mimeType) && (!mimePart || f.mimeType.includes(mimePart))).map(f => ({ ...f }));
+      const found = files.filter(f => !f.trashed && f.name !== '.password' && (parents.length ? f.parents?.some(p => parents.includes(p)) : f.parents && f.parents[0] !== 'outside-root') && inside.every(s => (f.name + ' ' + (texts[f.id] || '')).includes(s)) && (!since || (f.modifiedTime || '') >= since) && (!until || (f.modifiedTime || '') < until) && (!equal || f.name === equal) && contains.every(s => f.name.includes(s)) && (!mime || f.mimeType === mime) && !excludedMimes.includes(f.mimeType) && (!mimePart || f.mimeType.includes(mimePart))).map(f => ({ ...f }));
+      const by = /^(modifiedTime|createdTime|quotaBytesUsed)( desc)?$/.exec(order);
+      if (by) found.sort((a, b) => { const read = (f: DriveFile) => by[1] === 'quotaBytesUsed' ? Number(f.size || 0) : Date.parse(f[by[1] as 'modifiedTime' | 'createdTime'] || '') || 0; return (read(a) - read(b)) * (by[2] ? -1 : 1); });
       const from = Number(url.searchParams.get('pageToken') || 0), to = from + Number(url.searchParams.get('pageSize') || 100);
       return Response.json({ files: found.slice(from, to), ...(found.length > to ? { nextPageToken: String(to) } : {}) });
     }
@@ -56,5 +64,5 @@ export function fakeDrive() {
     if (url.searchParams.get('alt') === 'media' || url.pathname.endsWith('/export')) return new Response('content!', { status: new Headers(init.headers).has('Range') ? 206 : 200, headers: { 'Content-Type': file.mimeType, 'Content-Length': '8', 'Content-Range': 'bytes 0-7/8', ETag: 'test-etag' } });
     return Response.json(file);
   };
-  return { env, files, calls, fetcher: fetcher as typeof fetch };
+  return { env, files, calls, texts, fetcher: fetcher as typeof fetch };
 }

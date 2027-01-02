@@ -56,6 +56,7 @@ export function settings() {
   if (!form.videoDownload) values.DISABLE_VIDEO_DOWNLOAD = 'true';
   if (!form.audioDownload) values.DISABLE_AUDIO_DOWNLOAD = 'true';
   const origin = downloadOrigin(); if (origin && origin !== 'invalid') values.DOWNLOAD_ORIGIN = origin;
+  if (form.webdav) values.WEBDAV = 'true';
   if (form.debug) values.DEBUG = 'true';
   // Google Drive Index options: only non-default values are written.
   if (form.folderPasswords) values.FOLDER_PASSWORDS = 'true';

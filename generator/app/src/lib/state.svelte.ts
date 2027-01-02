@@ -20,7 +20,7 @@ export const form = $state({
   adminUser: 'admin', adminPass: '',
   private: false, users: [newUser('viewer', '')] as UserRow[], sessionDays: '0',
   googleLogin: false, googleUsers: '', adminEmails: '', workerUrl: '', loginClientId: '', loginClientSecret: '',
-  protectLinks: false, videoDownload: true, audioDownload: true, downloadOrigin: '', debug: false,
+  protectLinks: false, videoDownload: true, audioDownload: true, downloadOrigin: '', webdav: false, debug: false,
   // Google Drive Index options (defaults match the index's).
   folderPasswords: false, pageSize: 100 as number | string, searchPageSize: 100 as number | string, linkDays: 7 as number | string, linkIpLock: false, anonymousLinks: true,
   corsDownloads: false, directLinkProtection: false, blockedRegions: '', blockedAsns: '',
@@ -70,6 +70,7 @@ export function blocker(step: StepId): string {
   }
   if (step === 'drives') {
     if (!form.drives.length) return 'Add at least one drive or folder.';
+    if (form.drives.length > 25) return 'An index can have at most 25 drives.';
     const names = new Set<string>();
     for (const [i, row] of form.drives.entries()) {
       try { driveIdFrom(row.input); } catch (error) { return `Drive ${i + 1}: ${(error as Error).message}`; }
@@ -85,15 +86,19 @@ export function blocker(step: StepId): string {
   }
   if (step === 'appearance') {
     for (const [label, value] of [['Footer link', form.footerLink], ['Contact link', form.contactLink]] as const) {
-      if (value.trim() && !/^https?:\/\/\S+\.\S+/.test(value.trim()) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value.trim())) return `${label}: use a full web address (https://…) or an email address.`;
+      if (value.trim() && !/^https?:\/\/\S+\.\S+$/.test(value.trim()) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value.trim())) return `${label}: use a full web address (https://…) or an email address.`;
     }
     return '';
   }
   if (step === 'access') {
     // A pasted Worker has no sign-in rate limit, so short passwords can be guessed.
     if (form.adminPass && form.adminPass.length < 12) return 'Use at least 12 characters for the admin password, or choose Generate.';
+    // Network folders send "name:password", so a name with a colon could never sign in there.
+    if (form.adminPass && form.adminUser.includes(':')) return 'The admin username can’t contain a colon.';
     if (form.private) {
       const accounts = form.users.filter(u => u.username.trim() || u.password);
+      if (accounts.length > 200) return 'An index can have at most 200 visitor accounts.';
+      if (accounts.some(u => u.username.includes(':'))) return 'Usernames can’t contain a colon.';
       if (accounts.some(u => !u.username.trim() || !u.password)) return 'Every visitor account needs a username and a password.';
       if (accounts.some(u => u.password.length < 12)) return 'Use at least 12 characters for each visitor password.';
       if (new Set(accounts.map(u => u.username.trim())).size !== accounts.length) return 'Two visitor accounts share a username.';

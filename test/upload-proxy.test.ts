@@ -25,7 +25,7 @@ test('upload tokens are opaque; chunk body streams unchanged in one subrequest w
 test('read-only configuration refuses upload and management before mutation', async t => {
   const fake = fakeDrive(); fake.env.DRIVE_SCOPE = 'readonly'; t.mock.method(globalThis, 'fetch', fake.fetcher);
   const cookie = `amaterasu_admin=${await signSession(fake.env)}`;
-  assert.equal((await app.request('https://index.test/api/uploads/session', { method: 'POST', headers: { Cookie: cookie } }, fake.env)).status, 403);
+  for (const path of ['/api/uploads/session', '/api/manage/folder', '/api/manage/trash']) assert.equal((await app.request('https://index.test' + path, { method: 'POST', headers: { Cookie: cookie } }, fake.env)).status, 403, path);
 });
 
 test('switching to read-only blocks a previously issued streaming upload without an upstream request', async t => {
@@ -34,7 +34,7 @@ test('switching to read-only blocks a previously issued streaming upload without
   const start = await app.request('https://index.test/api/uploads/session', { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'empty.txt', size: 0, path: '/' }) }, fake.env);
   const session = await start.json() as { token: string };
   fake.env.DRIVE_SCOPE = 'readonly'; const before = fake.calls.length;
-  const response = await app.request('https://index.test/api/uploads/chunk', { method: 'PUT', headers: { Cookie: cookie, 'X-Upload-Token': session.token, 'Content-Length': '0', 'Content-Range': 'bytes */0' } }, fake.env);
+  const response = await app.request('https://index.test/api/uploads/chunk', { method: 'PUT', headers: { Cookie: `amaterasu_admin=${await signSession(fake.env)}`, 'X-Upload-Token': session.token, 'Content-Length': '0', 'Content-Range': 'bytes */0' } }, fake.env);
   assert.equal(response.status, 403); assert.equal(fake.calls.length, before);
 });
 
@@ -44,7 +44,7 @@ test('upload sessions cannot follow a different Google account after credential 
   const start = await app.request('https://index.test/api/uploads/session', { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'empty.txt', size: 0, path: '/' }) }, fake.env);
   const session = await start.json() as { token: string };
   fake.env.GOOGLE_REFRESH_TOKEN += '-another-account'; const before = fake.calls.length;
-  const response = await app.request('https://index.test/api/uploads/status', { headers: { Cookie: cookie, 'X-Upload-Token': session.token } }, fake.env);
+  const response = await app.request('https://index.test/api/uploads/status', { headers: { Cookie: `amaterasu_admin=${await signSession(fake.env)}`, 'X-Upload-Token': session.token } }, fake.env);
   assert.equal(response.status, 410); assert.equal(fake.calls.length, before);
 });
 

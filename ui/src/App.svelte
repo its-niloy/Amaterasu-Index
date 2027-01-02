@@ -9,16 +9,26 @@
   import PreviewPage from './pages/PreviewPage.svelte';
   import LoginPage from './pages/LoginPage.svelte';
   import DrivesPage from './pages/DrivesPage.svelte';
+  import FavouritesPage from './pages/FavouritesPage.svelte';
+  import RecentPage from './pages/RecentPage.svelte';
+  import SharePage from './pages/SharePage.svelte';
+  import ActivityPage from './pages/ActivityPage.svelte';
+  import PlayerHost from './ui/PlayerHost.svelte';
   import EmptyState from './ui/EmptyState.svelte';
   import SiteFooter from './ui/SiteFooter.svelte';
   import { appState, navigate, redirect, refreshConfig, refreshQuota, syncLocation } from './lib/stores.svelte';
   import { api, browseUrl, message, parseLocation, searchUrl } from './lib/api';
   import { FOLDER_MIME } from '../../shared/types';
   import { uploadQueue } from './lib/uploads.svelte';
+  import { loadSaved } from './lib/saved.svelte';
+  import { closePlayer } from './lib/player.svelte';
   const route = $derived(appState.url.pathname);
   // Google Drive Index addresses: /N:/Folder/ (browse), /N:/Folder/file?a=view (preview), /N:search?q= (search).
   const location_ = $derived(parseLocation(route));
   let openError = $state('');
+  const guest = $derived(/^\/s\/([A-Za-z0-9_-]+)$/.exec(route)?.[1] || '');
+  $effect(() => loadSaved(appState.config));
+  $effect(() => { if (appState.config?.signInRequired) closePlayer(); });
 
   // Older Amaterasu addresses and Google Drive Index's ID links all land on the new addresses.
   $effect(() => {
@@ -34,10 +44,10 @@
   $effect(() => {
     if (!route.startsWith('/open/')) return;
     const id = displayPath(route.slice(6)), view = appState.url.searchParams.has('a'), controller = new AbortController(); openError = '';
-    api.file(id, controller.signal).then(({ file, path, drive }) => { if (!controller.signal.aborted) redirect(`/${drive}:${path}` + (file.mimeType !== FOLDER_MIME && view ? '?a=view' : '')); }).catch(e => { if (!controller.signal.aborted) openError = message(e); });
+    api.file(id, controller.signal).then(({ file, path, drive }) => { if (!controller.signal.aborted) redirect(`/${drive}:${path}?` + new URLSearchParams({ ...(file.mimeType !== FOLDER_MIME && view ? { a: 'view' } : {}), id: file.id })); }).catch(e => { if (!controller.signal.aborted) openError = message(e); });
     return () => controller.abort();
   });
-  const loadQuota = () => { if (appState.config && !appState.config.signInRequired && (appState.config.display?.showQuota !== false || appState.config.admin)) void refreshQuota(); };
+  const loadQuota = () => { if (appState.config && !guest && !appState.config.signInRequired && (appState.config.display?.showQuota !== false || appState.config.admin)) void refreshQuota(); };
   async function load() { await refreshConfig(); loadQuota(); }
   onMount(() => {
     void load();
@@ -60,8 +70,10 @@
   function leaving(event: BeforeUnloadEvent) { if (uploadQueue.jobs.some(job => ['uploading', 'queued', 'paused'].includes(job.status))) { event.preventDefault(); event.returnValue = ''; } }
   const driveExists = $derived(!location_ || !appState.config || location_.drive < (appState.config.drives?.length || 1));
 </script>
-<svelte:window onclick={click} onkeydown={keydown} onbeforeunload={leaving} />
-{#if appState.config?.signInRequired}<main id="main" class="gate-page"><LoginPage gate /><SiteFooter /></main>{:else}
+<!-- Another tab changed a saved list. -->
+<svelte:window onstorage={(event) => { if (event.key?.startsWith('amaterasu_')) loadSaved(appState.config); }} onclick={click} onkeydown={keydown} onbeforeunload={leaving} />
+{#if guest}<main id="main" class="gate-page">{#key guest}<SharePage token={guest} />{/key}<SiteFooter /></main>
+{:else if appState.config?.signInRequired}<main id="main" class="gate-page"><LoginPage gate /><SiteFooter /></main>{:else}
 <Shell>
   {#if appState.configError}<div class="feedback config-feedback" data-tone="danger" role="alert"><span>{appState.configError}</span><button class="btn-quiet" type="button" onclick={() => { void load(); }}>Reconnect</button></div>{/if}
   {#if location_ && !driveExists}<EmptyState title="Drive not found" description="This index has no drive at that address."><a class="btn btn-primary" href="/0:/">Open the first drive</a></EmptyState>
@@ -71,7 +83,10 @@
   {:else if route === '/'}{#if appState.config?.multiDrive}<DrivesPage />{:else}<div class="loading-state" role="status"><span class="spinner"></span>Opening your files…</div>{/if}
   {:else if route === '/uploads'}<UploadPage />
   {:else if route === '/storage'}<StoragePage />
+  {:else if route === '/favourites'}<FavouritesPage />
+  {:else if route === '/recent'}<RecentPage />
+  {:else if route === '/activity'}<ActivityPage />
   {:else if route === '/login'}<LoginPage />
   {:else if route.startsWith('/open/') || route.startsWith('/preview/') || route === '/fallback' || route === '/search'}<EmptyState title={openError ? 'Could not open this item' : 'Opening item…'} description={openError || 'Finding where it is in this index.'} />
   {:else}<EmptyState title="Page not found" description="This address doesn’t point to a page in your index."><a class="btn btn-primary" href="/">Browse files</a></EmptyState>{/if}
-</Shell>{/if}
+</Shell><PlayerHost />{/if}

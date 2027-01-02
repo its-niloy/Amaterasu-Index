@@ -2,7 +2,7 @@
   import BrandMark from '../ui/BrandMark.svelte';
   import Icon from '../ui/Icon.svelte';
   import { api, message } from '../lib/api';
-  import { appState, refreshConfig, navigate, toast, endSession, invalidateDirectory } from '../lib/stores.svelte';
+  import { appState, refreshConfig, refreshQuota, navigate, toast, endSession, invalidateDirectory } from '../lib/stores.svelte';
   let { gate = false }: { gate?: boolean } = $props();
   let username = $state(''), password = $state(''), error = $state(new URLSearchParams(location.search).get('error') || ''), busy = $state(false);
   const config = $derived(appState.config);
@@ -25,7 +25,7 @@
         : location.protocol !== 'https:' ? `Sign-in needs HTTPS. Open https://${location.host} and sign in there.`
         : !navigator.cookieEnabled ? 'Cookies are turned off in this browser. Allow cookies for this site and sign in again.'
         : 'The password was right, but your browser did not keep the sign-in cookie. Allow cookies for this site (check privacy extensions and any proxy in front of the Worker) and sign in again.');
-      invalidateDirectory();
+      invalidateDirectory(); if (session.display?.showQuota !== false || session.admin) void refreshQuota();
       toast(mode === 'admin' ? 'Signed in as administrator.' : 'Signed in.');
       if (location.pathname === '/login') navigate('/'); else history.replaceState(null, '', returnTo());
     } catch (e) { error = message(e); } finally { busy = false; }

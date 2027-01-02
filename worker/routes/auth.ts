@@ -5,10 +5,14 @@ import type { AppEnv } from '../types';
 import { COOKIE, VIEWER_COOKIE, safeEqual, signSession, signViewer, checkViewerPassword, sessionSeconds, throttle, base64url, unbase64url } from '../middleware/auth';
 import { readJson } from '../services/drive-client';
 import { settings, emailAllowed } from '../settings';
+import { knownName, record } from '../services/activity';
 const auth = new Hono<AppEnv>();
 const STATE_COOKIE = 'amaterasu_google_state';
 const cookie = (maxAge: number) => ({ path: '/', httpOnly: true, secure: true, sameSite: 'Lax' as const, maxAge });
-const safeReturn = (value: string | undefined) => value && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\') && value.length < 2000 ? value : '/';
+/** An address inside this index, read the way a browser will read it. */
+function safeReturn(value: string | undefined) {
+  try { const here = 'https://index.invalid', url = new URL(value || '/', here), to = url.pathname + url.search + url.hash; return url.origin === here && !to.startsWith('//') && to.length < 2000 ? to : '/'; } catch { return '/'; }
+}
 
 auth.get('/session', c => {
   const s = settings(c.env);
@@ -19,8 +23,9 @@ auth.post('/login', async c => {
   await throttle(c);
   const body = await readJson<{ username?: unknown; password?: unknown }>(c.req.raw);
   const valid = await Promise.all([safeEqual(typeof body.username === 'string' ? body.username : '', c.env.ADMIN_USERNAME || 'admin'), safeEqual(typeof body.password === 'string' ? body.password : '', c.env.ADMIN_PASSWORD)]);
-  if (!valid.every(Boolean)) throw new HTTPException(401, { message: 'The username or password is incorrect.' });
+  if (!valid.every(Boolean)) { record(c, 'sign-in-failed', [{}], 'Password', knownName(c.env, body.username)); throw new HTTPException(401, { message: 'The username or password is incorrect.' }); }
   setCookie(c, COOKIE, await signSession(c.env), cookie(sessionSeconds(c.env)));
+  record(c, 'sign-in', [{}], 'Password', c.env.ADMIN_USERNAME || 'admin', 'admin');
   return c.json({ admin: true });
 });
 auth.post('/viewer', async c => {
@@ -28,8 +33,9 @@ auth.post('/viewer', async c => {
   await throttle(c);
   const body = await readJson<{ username?: unknown; password?: unknown }>(c.req.raw);
   const user = await checkViewerPassword(c.env, typeof body.username === 'string' ? body.username : '', typeof body.password === 'string' ? body.password : '');
-  if (!user) throw new HTTPException(401, { message: 'The username or password is incorrect.' });
+  if (!user) { record(c, 'sign-in-failed', [{}], 'Password', knownName(c.env, body.username)); throw new HTTPException(401, { message: 'The username or password is incorrect.' }); }
   setCookie(c, VIEWER_COOKIE, await signViewer(c.env, user), cookie(sessionSeconds(c.env)));
+  record(c, 'sign-in', [{}], 'Password', user, 'visitor');
   return c.json({ viewer: user });
 });
 auth.post('/logout', c => {
@@ -65,10 +71,11 @@ auth.get('/google/callback', async c => {
   try { claims = JSON.parse(new TextDecoder().decode(unbase64url(((await response.json()) as { id_token: string }).id_token.split('.')[1]))); } catch { return fail('Google returned an unreadable sign-in.'); }
   if (claims.aud !== s.loginClientId || !['https://accounts.google.com', 'accounts.google.com'].includes(claims.iss || '') || !claims.email || claims.email_verified !== true) return fail('Google could not confirm this account’s email address.');
   const admin = emailAllowed(claims.email, s.adminEmails), viewer = admin || emailAllowed(claims.email, s.googleViewers);
-  if (!viewer) return fail(`${claims.email} does not have access to this index.`);
+  if (!viewer) { record(c, 'sign-in-failed', [{}], 'Google', claims.email.toLowerCase()); return fail(`${claims.email} does not have access to this index.`); }
   deleteCookie(c, STATE_COOKIE, { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
   setCookie(c, VIEWER_COOKIE, await signViewer(c.env, 'google:' + claims.email.toLowerCase()), cookie(sessionSeconds(c.env)));
   if (admin) setCookie(c, COOKIE, await signSession(c.env), cookie(sessionSeconds(c.env)));
+  record(c, 'sign-in', [{}], 'Google', claims.email.toLowerCase(), admin ? 'admin' : 'visitor');
   return c.redirect(to, 302);
 });
 export default auth;

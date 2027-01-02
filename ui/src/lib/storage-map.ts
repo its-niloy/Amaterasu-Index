@@ -5,7 +5,7 @@ export interface MapNode { file: DriveFile; parent: MapNode | null; kids: MapNod
 /** `rest`: the area of a folder's items too small to draw one by one, with the biggest of them. */
 export interface MapBox { node: MapNode; x: number; y: number; w: number; h: number; head: number; depth: number; rest?: MapNode }
 /** Height of a folder's name strip on the map. */
-export const HEAD = 20;
+export const HEAD = 24;
 const PARALLEL = 4, RETRIES = 5, GIVE_UP = 4;
 
 const DOCS: Record<string, string> = { document: 'Google Docs', spreadsheet: 'Google Sheets', presentation: 'Google Slides', drawing: 'Google Drawings' };
@@ -48,7 +48,7 @@ export function layout(zoom: MapNode, width: number, height: number) {
       }
       const thick = strip / side, wide = w >= h;
       // Items only get smaller from here, so the rest share one box instead of looking like empty space.
-      if (thick < 1.5) { boxes.push({ node, x, y, w, h, head: 0, depth, rest: items[i] }); return; }
+      if (thick < 1.5) { if (w >= 1.5 && h >= 1.5) boxes.push({ node, x, y, w, h, head: 0, depth, rest: items[i] }); return; }
       for (let at = 0; i < end; i++) {
         const length = items[i].size * scale / thick;
         place(items[i], wide ? x : x + at, wide ? y + at : y, wide ? thick : length, wide ? length : thick, depth);
@@ -59,9 +59,9 @@ export function layout(zoom: MapNode, width: number, height: number) {
   };
   const place = (node: MapNode, x: number, y: number, w: number, h: number, depth: number) => {
     if (w < 1.5 || h < 1.5) return;
-    const head = node.kids && w >= 58 && h >= 40 ? HEAD : 0;
+    const head = node.kids && w >= 64 && h >= 48 ? HEAD : 0;
     boxes.push({ node, x, y, w, h, head, depth });
-    if (node.kids) { const gap = Math.min(w, h) > 14 ? 3 : 1; fill(node, x + gap, y + (head || gap), w - 2 * gap, h - (head || gap) - gap, depth + 1); }
+    if (node.kids) { const gap = Math.min(w, h) > 24 ? 4 : 1; fill(node, x + gap, y + (head || gap), w - 2 * gap, h - (head || gap) - gap, depth + 1); }
   };
   fill(zoom, 0, 0, width, height, 0);
   return boxes;
@@ -90,6 +90,7 @@ export class Scan {
   async run() {
     if (this.running) return;
     this.running = true; this.error = ''; this.onchange();
+    let refused = 0;
     const { signal } = this.controller = new AbortController(), failed: ScanCursor[] = [], active = new Set<Promise<void>>();
     const step = async (batch: ScanCursor[]) => {
       try { this.add(await this.fetch(batch.length ? { cursors: batch.map(c => c.token) } : this.start, signal)); this.onchange(); }
@@ -98,7 +99,7 @@ export class Scan {
         if (signal.aborted) return;
         this.error = error instanceof Error ? error.message : 'The scan could not continue.';
         // One bad folder should not end the scan; a run of failures means Drive or the connection is down.
-        if (failed.length >= GIVE_UP) this.controller.abort();
+        if (++refused >= GIVE_UP) this.controller.abort();
       }
     };
     if (!this.root) await step([]);
@@ -113,6 +114,12 @@ export class Scan {
     const parent = node.parent; if (!parent) return;
     parent.kids!.splice(parent.kids!.indexOf(node), 1); node.parent = null;
     for (let n: MapNode | null = parent; n; n = n.parent) { n.size -= node.size; n.files -= node.files; n.modified = n.kids!.reduce((latest, kid) => kid.modified > latest ? kid.modified : latest, n.file.modifiedTime || ''); }
+  }
+  /** Undoes `remove`, after the item came back from the trash. */
+  restore(node: MapNode, parent: MapNode) {
+    if (node.parent) return;
+    node.parent = parent; parent.kids!.push(node);
+    for (let n: MapNode | null = parent; n; n = n.parent) { n.size += node.size; n.files += node.files; if (node.modified > n.modified) n.modified = node.modified; }
   }
   /** Small leftovers share one request, so deep narrow folders don't cost one each. */
   private take() {

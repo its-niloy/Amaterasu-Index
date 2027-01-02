@@ -1,19 +1,25 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import VideoPlayer from './VideoPlayer.svelte';
   import { rawUrl, itemUrl, downloadUrl, canDownload } from '../lib/api';
   import { navigate, appState } from '../lib/stores.svelte';
+  import { player, showInPlayer, stayOpen } from '../lib/player.svelte';
   import type { DriveFile } from '../../../shared/types';
   /** Video uses the Amaterasu stream player; audio keeps Google Drive Index's folder playlist. */
-  let { file, siblings = [], autoplay = false, onerror }: { file: DriveFile; siblings?: DriveFile[]; autoplay?: boolean; onerror: (message: string) => void } = $props();
+  let { file, siblings = [], autoplay = false, mini = false }: { file: DriveFile; siblings?: DriveFile[]; autoplay?: boolean; mini?: boolean } = $props();
+  let failed = $state('');
+  $effect(() => { void file.id; failed = ''; });
   const video = $derived(file.mimeType.startsWith('video/'));
   let element = $state<HTMLMediaElement | null>(null);
   const stem = (name: string) => name.replace(/\.[^.]+$/, '').toLowerCase();
   // Subtitles beside the video: "Movie.srt", "Movie.en.vtt", "Movie.English.srt".
-  const subtitleFiles = $derived(video ? siblings.filter(f => /\.(vtt|srt)$/i.test(f.name) && stem(f.name).startsWith(stem(file.name))) : []);
+  const subtitleFiles = $derived(video ? siblings.filter(f => /\.(vtt|srt)$/i.test(f.name) && stem(f.name).startsWith(stem(file.name)) && !/^[\p{L}\p{N}]/u.test(stem(f.name).slice(stem(file.name).length))) : []);
+  // Loaded again only when the subtitles change, not each time the rest of the folder arrives.
+  const subtitleIds = $derived(subtitleFiles.map(f => f.id).join()), subtitleList = $derived.by(() => { void subtitleIds; return untrack(() => subtitleFiles); });
   let tracks = $state<{ label: string; lang: string; src: string }[]>([]);
   $effect(() => {
-    const files = subtitleFiles, controller = new AbortController(), urls: string[] = [];
+    const files = subtitleList, controller = new AbortController(), urls: string[] = [];
     tracks = [];
     Promise.all(files.map(async f => {
       const response = await fetch(rawUrl(f.id), { signal: controller.signal }); if (!response.ok) return null;
@@ -32,7 +38,11 @@
   // Videos play on through the folder too, when autoplay next is on.
   const videos = $derived(video ? siblings.filter(f => f.mimeType.startsWith('video/')) : []);
   const nextVideo = $derived(videos[videos.findIndex(f => f.id === file.id) + 1] ?? null);
-  function play(next: DriveFile | undefined | null) { if (!next) return; const url = new URL(itemUrl(next), location.origin); url.searchParams.set('autoplay', '1'); navigate(url.pathname + url.search); }
+  function play(next: DriveFile | undefined | null) {
+    if (!next) return; showInPlayer(next, siblings, true);
+    // In the small window the page someone is reading stays where it is.
+    if (mini) return; stayOpen(); const url = new URL(itemUrl(next), location.origin); url.searchParams.set('autoplay', '1'); navigate(url.pathname + url.search);
+  }
   /** Audio keys: Space/K play, M mute, ←/→ seek 10 s, ↑/↓ volume. */
   function keys(event: KeyboardEvent) {
     const media = element; if (!media || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -48,14 +58,15 @@
   }
 </script>
 {#if video}
-  <VideoPlayer {file} {tracks} {autoplay} download={canDownload(file, appState.config) ? downloadUrl(file) : null} next={nextVideo} onnext={() => play(nextVideo)} />
+  <VideoPlayer {file} {tracks} {autoplay} download={canDownload(file, appState.config) ? downloadUrl(file) : null} next={nextVideo} {mini} onnext={() => play(nextVideo)} />
 {:else}
-  <div class="audio-preview">
-    <span class="tile tile-lg"><Icon name="music" size={40} /></span>
-    <h2>{file.name}</h2>
+  <div class="audio-preview" class:mini>
+    {#if !mini}<span class="tile tile-lg"><Icon name="music" size={40} /></span>
+    <h2>{file.name}</h2>{/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <audio bind:this={element} controls preload="metadata" {autoplay} src={rawUrl(file.id)} tabindex="0" onkeydown={keys} onended={() => play(playlist[position + 1])} onerror={() => onerror('Your browser can’t play this audio format. Download it to use another player.')}></audio>
-    {#if playlist.length > 1}
+    <audio bind:this={element} controls preload="metadata" {autoplay} src={rawUrl(file.id)} tabindex="0" onkeydown={keys} onended={() => play(playlist[position + 1])} onerror={() => failed = 'Your browser can’t play this audio format. Download it to use another player.'}></audio>
+    {#if failed}<p class="feedback" data-tone="danger" role="alert">{failed}</p>{/if}
+    {#if playlist.length > 1 && position >= 0 && !mini}
       <div class="cluster playlist-controls"><button class="btn-quiet" type="button" disabled={position <= 0} onclick={() => play(playlist[position - 1])}><Icon name="skip-back" size={16} />Previous</button><span class="small muted numeric">{position + 1} of {playlist.length}</span><button class="btn-quiet" type="button" disabled={position >= playlist.length - 1} onclick={() => play(playlist[position + 1])}>Next<Icon name="skip-forward" size={16} /></button></div>
       <ol class="playlist" aria-label="Playlist">{#each playlist as track (track.id)}<li><a href={itemUrl(track)} class:current={track.id === file.id} aria-current={track.id === file.id ? 'true' : undefined}><Icon name={track.id === file.id ? 'play' : 'music'} size={14} /><span class="truncate">{track.name}</span></a></li>{/each}</ol>
     {/if}

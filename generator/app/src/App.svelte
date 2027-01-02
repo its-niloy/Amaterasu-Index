@@ -19,7 +19,7 @@
   }
   onMount(preload);
   // Secrets are memory-only, so warn before a reload or close throws away a fresh refresh token.
-  function leaving(event: BeforeUnloadEvent) { if (form.refreshToken && !ui.downloaded) { event.preventDefault(); event.returnValue = ''; } }
+  function leaving(event: BeforeUnloadEvent) { if ((form.refreshToken || form.serviceJson || form.adminPass || form.users.some(u => u.password)) && !ui.downloaded) { event.preventDefault(); event.returnValue = ''; } }
 </script>
 <svelte:window onbeforeunload={leaving} />
 <a class="skip-link" href="#main">Skip to content</a>

@@ -28,7 +28,7 @@ test('scan steps need an administrator, work on read-only indexes and refuse for
   assert.deepEqual((await read({ cursors: [token] })).files.map(f => f.id), ['file-a']);
   // Raw folder IDs, altered tokens, upload tokens, other drives and old tokens never reach Drive.
   const sealed = { drive: 0, ids: ['outside-root'], expires: Date.now() + 60_000 }, calls = fake.calls.length;
-  for (const bad of ['outside-root', token.slice(0, -2) + (token.endsWith('AA') ? 'BB' : 'AA'), await seal(fake.env, 'amaterasu-upload', sealed), await seal(fake.env, 'amaterasu-scan', { ...sealed, drive: 1 }), await seal(fake.env, 'amaterasu-scan', { ...sealed, expires: 1 })]) assert.equal((await call({ cursors: [bad] })).status, 410);
+  for (const bad of ['outside-root', (token.startsWith('A') ? 'B' : 'A') + token.slice(1), await seal(fake.env, 'amaterasu-upload', sealed), await seal(fake.env, 'amaterasu-scan', { ...sealed, drive: 1 }), await seal(fake.env, 'amaterasu-scan', { ...sealed, expires: 1 })]) assert.equal((await call({ cursors: [bad] })).status, 410);
   assert.equal((await call({ cursors: [] })).status, 400); assert.equal((await call({ cursors: [1] })).status, 400);
   assert.equal(fake.calls.length, calls);
 });
@@ -87,6 +87,17 @@ test('boxes fill the map in proportion to size and stay inside their folder', ()
   // Thousands of files smaller than a pixel still fill their folder's area.
   const crowd = layout(make('crowd', 90_000, Array.from({ length: 90_000 }, (_, i) => make('c' + i, 1))), 200, 100), rest = crowd.at(-1)!;
   assert.ok(rest.rest && crowd.reduce((sum, b) => sum + b.w * b.h, 0) > 19_999);
+  // A box under a pixel has no drawable outline, and the canvas error would leave every later box unpainted.
+  for (let width = 100; width < 400; width++) for (const b of layout(make('mixed', 2000, [make('big', 1900), ...Array.from({ length: 100 }, (_, d) => make('d' + d, 1, Array.from({ length: 20 }, (_, i) => make('t' + i, 0.05))))]), width, 90)) assert.ok(b.w >= 1.5 && b.h >= 1.5, `${b.node.file.id} ${b.w}×${b.h}`);
   assert.deepEqual(largest(root, '', 2).map(n => n.file.id), ['a1', 'b2']); assert.deepEqual(largest(root, 'b').map(n => n.file.id), ['b2', 'b1']);
   assert.deepEqual([['A.MKV', 'video/x'], ['.env', 'text/plain'], ['Plan', 'application/vnd.google-apps.document']].map(([name, mimeType]) => typeOf({ id: 'x', name, mimeType })), ['.mkv', 'No extension', 'Google Docs']);
+});
+test('undoing a trash puts the item and its totals back', async t => {
+  const { fake, read } = await setup(); t.mock.method(globalThis, 'fetch', fake.fetcher);
+  fake.files.push(folder('films', 'root-id'), file('one', 'films', 700), file('two', 'films', 300));
+  const scan = new Scan({ path: '/', folderId: '' }, read); await scan.run();
+  const root = scan.root!, films = find(root, 'films')!, before = [root.size, root.files, root.modified];
+  scan.remove(films); assert.equal(root.size, (before[0] as number) - 1000); assert.equal(find(root, 'films'), undefined);
+  scan.restore(films, root); scan.restore(films, root);
+  assert.deepEqual([root.size, root.files, root.modified], before, 'undone once, even when asked twice'); assert.equal(root.kids!.filter(k => k === films).length, 1);
 });

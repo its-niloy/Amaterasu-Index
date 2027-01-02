@@ -52,6 +52,11 @@ test('standalone worker serves the inlined UI, Drive API and honours dashboard o
   assert.equal(siteConfig.siteName, 'Test Index'); assert.equal(siteConfig.adminEnabled, true);
   // Dashboard Variables override embedded values; empty ones do not.
   const overridden = await (await get('/api/config', {}, { SITE_NAME: 'From Dashboard', ADMIN_PASSWORD: '' })).json() as any;
+  assert.equal((await get('/api/files?path=/', {}, { INDEX_USERS: '[{"username":"ana","password":"long-enough-password"}]' })).status, 401, 'visitor accounts from the dashboard make the index private');
+  // Pages the Worker answers itself, without Cloudflare's own file server.
+  for (const path of ['/s/anything', '/0:/', '/0:/Projects/notes.md?a=view']) { const page = await get(path); assert.equal(page.status, 200, path); assert.match(await page.text(), /<div id="app">/); assert.equal(page.headers.get('X-Robots-Tag'), path.startsWith('/s/') ? 'noindex' : null, path); }
+  assert.equal((await get('/api/manifest.webmanifest')).status, 200); assert.equal((await get('/brand/icon-192.png')).headers.get('Content-Type'), 'image/png');
+  assert.equal((await get('/dav/', { method: 'PROPFIND' }, { WEBDAV: 'true' })).status, 207);
   assert.equal(overridden.siteName, 'From Dashboard'); assert.equal(overridden.adminEnabled, true);
 });
 

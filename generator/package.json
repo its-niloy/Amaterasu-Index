@@ -1,6 +1,6 @@
 {
   "name": "amaterasu-index-generator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Static site that generates a single-file Amaterasu Index Worker for the Cloudflare dashboard.",

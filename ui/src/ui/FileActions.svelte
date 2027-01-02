@@ -7,6 +7,7 @@
   import { toast, appState } from '../lib/stores.svelte';
   import { floating } from '../lib/floating';
   import { pop, shrink } from '../lib/motion';
+  import { isFavourite, toggleFavourite } from '../lib/saved.svelte';
   let { file, manageable = false, onmanage }: { file: DriveFile; manageable?: boolean; onmanage?: (action: 'rename' | 'move' | 'trash', file: DriveFile) => void } = $props();
   let open = $state(false), trigger = $state<HTMLButtonElement | null>(null), menu = $state<HTMLDivElement | null>(null), error = $state('');
   const id = $props.id();
@@ -26,14 +27,15 @@
     }
   }
 </script>
-<svelte:window onresize={() => { if (window.innerWidth > 640) close(false); }} />
+<svelte:window onresize={() => { if (open && window.innerWidth > 1200) close(false); }} />
 <span class="mobile-file-actions"><button bind:this={trigger} class="btn-icon" type="button" aria-label={'More actions for ' + file.name} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onclick={() => open ? close() : show()} onkeydown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); void show(); } }}><Icon name="more" size={18} /></button></span>
 {#if open}
   <div bind:this={menu} {id} class="file-menu" role="menu" tabindex="-1" aria-label={'Actions for ' + file.name} onkeydown={keys} use:floating={{ anchor: trigger, align: 'end', onclose: () => close(false) }} in:pop out:shrink>
     <p class="truncate">{file.name}</p>
-    <a role="menuitem" tabindex="-1" href={href} onclick={() => close(false)}><Icon name={folder ? 'folder' : 'eye'} size={18} />{folder ? 'Open folder' : 'Preview file'}</a>
+    <a role="menuitem" tabindex="-1" {href} onclick={() => close(false)}><Icon name={folder ? 'folder' : 'eye'} size={18} />{folder ? 'Open folder' : 'Preview file'}</a>
     {#if canDownload(file, appState.config)}<a role="menuitem" tabindex="-1" href={downloadUrl(file)} download onclick={() => close()}><Icon name="download" size={18} />Download</a>{/if}
     <button role="menuitem" tabindex="-1" type="button" onclick={copy}><Icon name="copy" size={18} />Copy share link</button>
+    <button role="menuitem" tabindex="-1" type="button" onclick={() => { toggleFavourite(file); close(); }}><Icon name="star" size={18} />{isFavourite(file) ? 'Remove from favourites' : 'Add to favourites'}</button>
     {#if manageable && onmanage}
       <div class="menu-divider"></div>
       {#if file.capabilities?.canRename !== false}<button role="menuitem" tabindex="-1" type="button" onclick={() => manage('rename')}><Icon name="pencil" size={18} />Rename</button>{/if}
@@ -53,5 +55,5 @@
   .file-menu > :is(a, button):hover, .file-menu > :is(a, button):focus-visible { background: var(--selected); }
   .menu-divider { border-top: 1px solid var(--line); margin: var(--space-1); }
   .menu-error { padding: var(--space-3); }
-  @media (max-width: 40rem) { .mobile-file-actions { display: block; } }
+  @media (max-width: 75rem) { .mobile-file-actions { display: block; } }
 </style>

@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { DriveFile } from '../../../shared/types';
   import { FOLDER_MIME } from '../../../shared/types';
-  import { itemUrl, downloadUrl, canDownload } from '../lib/api';
+  import { itemUrl, downloadUrl, rawUrl, canDownload } from '../lib/api';
   import CopyButton from './CopyButton.svelte';
   import Icon from './Icon.svelte';
   import { toast, appState } from '../lib/stores.svelte';
@@ -27,8 +27,10 @@
     const targets = [...downloadable];
     try {
       for (const file of targets) {
-        const anchor = document.createElement('a'); anchor.href = downloadUrl(file); anchor.download = file.name; document.body.appendChild(anchor); anchor.click(); anchor.remove();
-        await new Promise(resolve => setTimeout(resolve, 150));
+        // From this site, not the download domain: there each link would be a page visit that cancels the one before it.
+        const anchor = document.createElement('a'); anchor.href = rawUrl(file.targetId || file.id, true); anchor.download = file.name; document.body.appendChild(anchor); anchor.click(); anchor.remove();
+        // Browsers drop downloads that start in a burst.
+        await new Promise(resolve => setTimeout(resolve, 400));
       }
       toast(`${targets.length} file ${targets.length === 1 ? 'download requested.' : 'downloads requested.'}`, 'info');
     } finally { downloading = false; }

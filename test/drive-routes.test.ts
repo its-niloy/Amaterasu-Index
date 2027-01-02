@@ -30,7 +30,7 @@ test('scoped search supports names, types and postfiltered size (Drive has no si
   const response = await app.request('https://index.test/api/search?path=/Projects/&q=notes%20size:%3E1B', {}, fake.env);
   assert.equal((await response.json() as any).files.length, 1);
   assert.throws(() => searchFilters('type:invalid'));
-  assert.throws(() => cleanPath('/%2e%2e/')); assert.throws(() => cleanPath('/%2foutside/'));
+  assert.throws(() => cleanPath('/%2e%2e/')); assert.equal(cleanPath('/AC%2fDC/'), '/AC%2FDC/');
 });
 test('folder walk stops with unknown sizes after its 40-page budget', async t => {
   const fake = fakeDrive(); let pages = 0;
@@ -119,7 +119,7 @@ test('listings answer without walking folder sizes; /api/sizes adds them afterwa
   assert.equal(sized.sizes['folder-a'], 8); assert.equal(sized.totalSize, 8);
   assert.deepEqual(await (await app.request('https://index.test/api/sizes?path=/', {}, { ...fake.env, SHOW_FILE_SIZE: 'false' })).json(), { sizes: {}, totalSize: null });
 });
-test('shortcuts, Forms and Sites stay out of listings and search, as in Google Drive Index', async t => {
+test('Forms, Sites and broken shortcuts stay out of listings and search', async t => {
   const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
   for (const [id, kind] of [['sc', 'shortcut'], ['fm', 'form'], ['st', 'site']]) fake.files.push({ id, name: 'notes ' + kind, mimeType: 'application/vnd.google-apps.' + kind, parents: ['folder-a'] });
   const names = async (url: string) => ((await (await app.request('https://index.test' + url, {}, fake.env)).json()) as any).files.map((f: any) => f.name);

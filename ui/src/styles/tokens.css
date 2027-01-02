@@ -110,14 +110,18 @@
 
   /* Storage map file types: the one place hue means a category. Every pair
      was checked for colour-blind separation in both themes. */
-  --map-video: light-dark(#3f74c9, #4f86d6);
-  --map-image: light-dark(#d07a45, #c8693a);
-  --map-audio: light-dark(#1f9a86, #1a9a86);
-  --map-archive: light-dark(#a9a9a9, #a3a3a3);
-  --map-other: light-dark(#cfcfcf, #4a4a4a);
-  --map-folder: light-dark(oklch(0.9 0 0), oklch(0.2 0 0));
-  --map-folder-alt: light-dark(oklch(0.95 0 0), oklch(0.25 0 0));
-  --map-dimmed: light-dark(oklch(0.87 0 0), oklch(0.28 0 0));
+  --map-video: #d61f26;
+  --map-image: #d37812;
+  --map-audio: #167d49;
+  --map-archive: #0a6ae6;
+  --map-other: #6a6a6a;
+  /* Labels on the boxes. Amber is too light for white. */
+  --map-text: #fff;
+  --map-image-text: #000;
+  --map-folder: light-dark(oklch(0.965 0 0), oklch(0.13 0 0));
+  --map-folder-alt: light-dark(oklch(0.93 0 0), oklch(0.165 0 0));
+  --map-lit: rgb(255 255 255 / 0.38);
+  --map-edge: rgb(255 255 255 / 0.1);
 
   /* ── Scrims and shadows ──────────────────────────────────────── */
   --drawer-scrim: light-dark(

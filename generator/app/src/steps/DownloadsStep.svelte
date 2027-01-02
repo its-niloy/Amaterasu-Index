@@ -43,6 +43,7 @@
   <section class="panel" aria-labelledby="debug-title">
     <div class="panel-head"><h3 id="debug-title" class="panel-title">Troubleshooting</h3></div>
     <div class="panel-body">
+      <Toggle bind:checked={form.webdav} title="WebDAV for TVs and players" text="Opens the index as a read-only network folder at /dav/, for VLC, Kodi and TVs. Private indexes ask for a visitor or admin sign-in." />
       <Toggle bind:checked={form.debug} title="Debug mode" text="Writes error details to the Worker’s logs (Cloudflare dashboard → your Worker → Logs). Visitors never see them." />
     </div>
   </section>

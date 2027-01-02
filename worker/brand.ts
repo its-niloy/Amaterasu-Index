@@ -1,4 +1,5 @@
-import type { Env } from './types';
+import type { Context } from 'hono';
+import type { AppEnv, Env } from './types';
 import { settings } from './settings';
 
 const escape = (value: string) => value.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
@@ -10,4 +11,8 @@ export function brand(env: Env, response: Response) {
     .on('html', { element: el => { el.setAttribute('data-default-scheme', display.theme); el.setAttribute('style', `--brand-hue:${display.accent.hue};--tint:${display.accent.tint}`); } })
     .on('title', { element: el => { el.setInnerContent(title, { html: true }); } })
     .transform(response);
+}
+/** The app itself (index.html), branded, for any page address. */
+export async function shell(c: Context<AppEnv>) {
+  return brand(c.env, await c.env.ASSETS.fetch(new Request(new URL('/', c.req.url), { headers: { Accept: 'text/html' } })));
 }

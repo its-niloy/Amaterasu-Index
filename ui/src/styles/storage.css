@@ -63,6 +63,11 @@
 .map-notice > span { flex: 1; }
 
 @media (max-width: 80rem) { .pick-actions .btn-quiet { width: var(--control-height); padding: 0; justify-content: center; }.pick-actions .btn-quiet span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (max-width: 78rem) {
+  .tree-row { grid-template-columns: minmax(8rem, 1fr) 8rem 5rem 3.5rem; }
+  .flat .tree-row { grid-template-columns: minmax(9rem, 1.5fr) 8rem 5rem minmax(5rem, 1fr); }
+  .tree-row > :nth-child(5) { display: none; }
+}
 @media (max-width: 64rem) {
   .storage-panel { display: block; height: auto; }
   .storage-top { grid-template-columns: minmax(0, 1fr); }
@@ -74,8 +79,5 @@
   .types button { display: flex; gap: var(--space-2); }
   .types em { display: none; }
   .map-stage { height: 26rem; }
-  .tree-row { grid-template-columns: minmax(8rem, 1fr) 8rem 5rem 3.5rem; }
-  .flat .tree-row { grid-template-columns: minmax(9rem, 1.5fr) 8rem 5rem minmax(5rem, 1fr); }
-  .tree-row > :nth-child(5) { display: none; }
 }
 @media (pointer: coarse) { .twist { width: 2.25rem; height: 2.75rem; } .trail button, .pick-actions :is(button, a) { min-height: 2.75rem; min-width: 2.75rem; } }

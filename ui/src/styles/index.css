@@ -53,15 +53,22 @@ input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]):foc
 .file-panel .rows { padding: var(--space-3); gap: var(--space-2); }
 .files-list { --actions-width: 7.5rem; --select-width: 2.375rem; }.files-list.can-manage { --actions-width: 15rem; }
 .file-row { display: grid; grid-template-columns: var(--select-width, 2.375rem) minmax(8rem, 1fr) 5.7rem 7.3rem var(--actions-width); gap: var(--space-3); padding: var(--space-2) var(--space-3); min-height: 4rem; }
-.file-columns { display: grid; grid-template-columns: var(--select-width, 1.2rem) minmax(8rem, 1fr) 5.7rem 7.3rem var(--actions-width); gap: var(--space-3); padding: var(--space-3) var(--space-6) 0; color: var(--text-muted); font-size: var(--text-xs); }
+.file-columns { display: grid; grid-template-columns: var(--select-width, 1.2rem) minmax(8rem, 1fr) 5.7rem 7.3rem var(--actions-width); align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-6) 0; color: var(--text-muted); font-size: var(--text-xs); }
 .file-identity { display: flex; align-items: center; gap: var(--space-3); min-width: 0; text-decoration: none; }
 .file-identity:hover .row-title { text-decoration: underline; text-underline-offset: .2em; }
+/* The whole row opens the file; the controls in it stay above that link. */
+.file-row { position: relative; content-visibility: auto; contain-intrinsic-size: auto 4rem; }
+.file-identity::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.file-identity:focus-visible { box-shadow: none; }.file-identity:focus-visible::after { box-shadow: inset 0 0 0 2px var(--focus); }
+.file-row :is(.file-select, .row-actions, .mobile-file-actions) { position: relative; z-index: 1; }
 .file-tile { position: relative; flex-shrink: 0; }
 .file-check { margin: 0; width: 1rem; height: 1rem; }
 .file-select { display: inline-flex; align-items: center; justify-content: center; height: 2.375rem; cursor: pointer; }
 .check-spacer { width: 1rem; }
 .file-size, .file-date { font-size: var(--text-small); color: var(--text-secondary); }
 .row-actions { display: flex; align-items: center; gap: 1px; justify-content: flex-end; }
+/* Plain until pointed at, so a list reads as names and not as a wall of buttons. */
+.file-row .row-actions .btn-icon:not(:hover, :focus-visible, :active) { background: transparent; border-color: transparent; box-shadow: none; }
 .row-actions .btn-icon { width: 2.375rem; min-width: 2.375rem; height: 2.375rem; min-height: 2.375rem; padding: 0; }
 .is-selected { --veil: var(--hover-veil); }
 .file-row.is-selected:hover { --veil: var(--hover-veil); }
@@ -79,6 +86,10 @@ input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]):foc
 .files-grid .file-identity .row-note { margin-top: .3rem; }
 .explorer-footer { padding: var(--space-3) var(--space-5); border-top: 1px solid var(--line); }
 .load-more { display: flex; justify-content: center; padding: var(--space-4); }
+/* Stands where the files will be, so the page doesn't jump when they arrive. */
+.skeleton-rows { padding: var(--space-3); display: grid; gap: var(--space-2); }
+.skeleton-rows i { display: block; height: 4rem; border-radius: var(--radius-lg); background: linear-gradient(90deg, var(--surface-sunken) 30%, var(--hover) 50%, var(--surface-sunken) 70%) 0 / 300% 100%; animation: skeleton 1.4s linear infinite; }
+@keyframes skeleton { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .loading-state { min-height: 12rem; display: flex; align-items: center; justify-content: center; gap: var(--space-3); color: var(--text-secondary); }
 .file-panel > .feedback { margin: var(--space-4); }
 .danger-text { color: var(--danger); }.warning-text { color: var(--warning); }.success-text { color: var(--success); }
@@ -125,7 +136,11 @@ dialog .dialog-head { justify-content: space-between; }
 .metadata-panel dd { overflow-wrap: anywhere; margin: 0; }
 .metadata-panel .kv > div { display: grid; gap: var(--space-1); padding-block: var(--space-2); }
 .metadata-panel input { min-width: 0; width: 100%; font-size: var(--text-xs); }
-.metadata-panel .btn-primary, .metadata-panel .btn-quiet { justify-content: center; }
+.metadata-panel .btn-primary { justify-content: center; }
+.file-actions { display: grid; gap: 2px; }
+.file-actions > :is(.btn-quiet, details > summary), .file-actions .external-players > summary { width: 100%; justify-content: flex-start; }
+.file-actions .external-players > summary > :last-child { margin-left: auto; }
+.metadata-panel .kv { border-top: 1px solid var(--line); padding-top: var(--space-3); }
 .destination-bar { padding-bottom: var(--space-5); }.destination-bar h2 { font-size: var(--text-section); }.destination-bar p { overflow-wrap: anywhere; margin-top: var(--space-2); }
 .dropzone { display: grid; justify-items: center; gap: var(--space-4); padding: var(--space-8) var(--space-5); text-align: center; }
 .dropzone p { max-width: 45ch; }.dropzone.dragging { background: var(--selected); border-color: var(--accent); }
@@ -140,7 +155,15 @@ dialog .dialog-head { justify-content: space-between; }
 .feedback:has(> .svg-icon)::before { display: none; }
 .feedback > span { min-width: 0; overflow-wrap: anywhere; }
 @media (hover: hover) and (min-width: 85rem) { .file-row .row-actions { opacity: .55; }.file-row:hover .row-actions, .file-row:focus-within .row-actions { opacity: 1; } }
-@media (max-width: 80rem) { .file-date, .file-columns { display: none; }.file-row { grid-template-columns: var(--select-width) minmax(8rem, 1fr) 5rem var(--actions-width); gap: var(--space-2); } }
+/* Below this there is no room for seven buttons beside a readable name, so they move into the row's menu. */
+@media (max-width: 75rem) {
+  .file-panel .files-list:not(.is-guest) { --actions-width: 2.75rem; }
+  .file-panel :not(.is-guest) > .rows .row-actions { display: none; }
+  .file-row .mobile-file-actions { justify-self: end; }
+  .files-list .file-columns > :last-child { visibility: hidden; }
+  .files-grid .mobile-file-actions { position: absolute; right: var(--space-2); bottom: var(--space-2); }
+  .files-grid:not(.is-guest) .row-main { padding-right: 2.5rem; }
+}
 @media (max-width: 60rem) { .sidebar nav { flex-direction: row; }.preview-split { grid-template-columns: minmax(0, 1fr); }.sidebar .nav-group { display: none; }.compact-stats { gap: var(--space-3); } }
 @media (max-width: 40rem) {
   .page { gap: var(--space-4); }
@@ -162,9 +185,18 @@ dialog .dialog-head { justify-content: space-between; }
   .file-panel .files-grid .file-tile { width: 2.5rem; height: 2.5rem; }
   .file-panel .files-grid .file-tile > .svg-icon { width: 20px; height: 20px; }
   .file-panel .files-grid .file-identity .row-note { display: none; }
+  .file-panel .file-row .file-date { grid-column: 2; grid-row: 2; justify-self: end; font-size: var(--text-xs); }
   .file-panel .files-grid .file-size { display: block; margin-left: calc(2.5rem + var(--space-3)); }
-  .explorer-toolbar { gap: var(--space-3); padding: var(--space-3); }
-  .explorer-toolbar > .cluster { gap: var(--space-2); }
+  /* Two lines: what to do with the folder, then how to look at it. */
+  .file-columns { display: none; }
+  .explorer-toolbar { justify-content: flex-start; gap: var(--space-2); padding: var(--space-3) var(--space-2); }
+  .explorer-toolbar > .cluster { display: contents; }
+  .explorer-toolbar h2, .browser-page .page-head p, .browser-page .explorer-toolbar .to-parent { display: none; }
+  .explorer-toolbar .select-all { order: -1; }.browser-page .select-all > .check-box + span { display: none; }
+  .explorer-toolbar .segmented { order: 1; margin-left: auto; }
+  .browser-page .explorer-toolbar::after { content: ""; order: 1; flex-basis: 100%; margin-top: calc(var(--space-2) * -1); }
+  .explorer-toolbar :is(.filter-field, .sort-label, .sort-direction-button) { order: 2; }
+  .explorer-toolbar .filter-field { flex: 1 1 7rem; min-width: 0; }.explorer-toolbar .sort-select { width: 7.25rem; }
   .selection-bar { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; gap: var(--space-2); padding: var(--space-3); }
   .selection-master { grid-column: 1; grid-row: 1; }
   .selection-count { grid-column: 2; grid-row: 1; }
@@ -185,15 +217,15 @@ dialog .dialog-head { justify-content: space-between; }
   .file-select { width: 2.75rem; height: 2.75rem; }.files-grid .file-select { width: 2.75rem; }
   .file-size { grid-column: 2; }.row-actions { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; }.row-actions .btn-icon { min-width: 2.75rem; min-height: 2.75rem; }
   .file-check { width: 1.1rem; height: 1.1rem; }.file-row .row-title { white-space: normal; overflow-wrap: anywhere; }
-  .explorer-toolbar > .cluster { flex-wrap: wrap; }.sort-label { font-size: 0; }.sort-label .select { font-size: var(--text-small); }
+  .sort-label { font-size: 0; }.sort-label .select { font-size: var(--text-small); }
   .compact-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius); }.compact-stats .stat { min-height: auto; gap: var(--space-2); padding: var(--space-3); border: 0; border-radius: 0; background: transparent; box-shadow: none; }.compact-stats .stat + .stat { border-left: 1px solid var(--line); }.compact-stats .stat-head { gap: 0; }.compact-stats .stat-head > .svg-icon { display: none; }.compact-stats .stat-head h3 { font-size: var(--text-xs); }.compact-stats .stat-value { font-size: clamp(.9rem, 3.6vw, 1.4rem); padding: 0; letter-spacing: -.02em; }.compact-stats .stat-note { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .page-head .cluster { width: 100%; }.page-head .cluster > a, .page-head .cluster > button { flex: 1; justify-content: center; }
   dialog.dialog { width: 100%; max-width: 100%; max-height: 90svh; margin: auto 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: env(safe-area-inset-bottom); animation: sheet-in var(--duration-slow) var(--ease-sheet); }
   .search-large { flex-wrap: wrap; }.search-large input { flex-basis: 80%; }.search-large .btn-primary { width: 100%; justify-content: center; }.search-filters .field { flex: 1 1 8rem; }.search-scope { margin: 0; width: 100%; }
   .metadata-panel { padding: var(--space-4); }.preview-canvas { min-height: 15rem; }.login-wrap { min-height: auto; padding-block: var(--space-5); }.dropzone { padding: var(--space-6) var(--space-3); }.dropzone .cluster { justify-content: center; }
-  .files-grid .rows { grid-template-columns: minmax(0, 1fr); }.files-grid .row-actions { margin-left: 0; }.files-grid .file-check { min-width: 1rem; min-height: 1rem; }
+  .files-grid .rows { grid-template-columns: minmax(0, 1fr); }.files-grid .mobile-file-actions { position: relative; right: auto; bottom: auto; }.files-grid .row-main { padding-right: 0 !important; }.files-grid .row-actions { margin-left: 0; }.files-grid .file-check { min-width: 1rem; min-height: 1rem; }
 }
-@media (pointer: coarse) { .segmented button { min-width: 2.75rem; min-height: 2.75rem; }.topbar-search .search-submit { min-width: 2.75rem; min-height: 2.75rem; }.row-actions .btn-icon { min-width: 2.75rem; min-height: 2.75rem; }.file-row { --select-width: 2.75rem; overflow: visible; }.file-select { min-width: 2.75rem; min-height: 2.75rem; } }
+@media (pointer: coarse) { .segmented button { min-width: 2.75rem; min-height: 2.75rem; }.topbar-search .search-submit { min-width: 2.75rem; min-height: 2.75rem; }.row-actions .btn-icon { min-width: 2.75rem; min-height: 2.75rem; }.file-row { --select-width: 2.75rem; }.topbar-search input[type="search"] { min-height: 2.75rem; }.topbar .crumb { padding-block: .7rem; }.topbar-brand { position: relative; }.topbar-brand::after { content: ""; position: absolute; inset: -.5rem; }.external-list a { min-height: 2.75rem; align-items: center; }.file-select { min-width: 2.75rem; min-height: 2.75rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
 @media (forced-colors: active) { :focus-visible, .topbar-search:focus-within { outline: 2px solid Highlight !important; outline-offset: 2px; } }
 .folder-choice { display: flex; align-items: center; gap: var(--space-1); }

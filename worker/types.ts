@@ -3,6 +3,8 @@ export type { DriveFile, DriveListResponse, DriveAboutResponse } from '../shared
 export interface Env extends Omit<Cloudflare.Env, 'DRIVE_ID' | 'DRIVE_SCOPE' | 'SITE_NAME' | 'ROOT_LABEL' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'GOOGLE_REFRESH_TOKEN' | 'ADMIN_USERNAME' | 'ADMIN_PASSWORD' | 'INDEX_PUBLIC' | 'INDEX_USERNAME' | 'INDEX_PASSWORD' | 'PROTECT_FILE_LINK' | 'LOGIN_LIMITER'> {
   /** Absent in local tests and older deployments; sign-in is then not rate limited. */
   LOGIN_LIMITER?: RateLimit;
+  /** Optional database for the admin's Activity history page. */
+  ACTIVITY?: D1Database;
   DRIVE_ID: string;
   DRIVE_SCOPE: string;
   SITE_NAME: string;
@@ -52,6 +54,7 @@ export interface Env extends Omit<Cloudflare.Env, 'DRIVE_ID' | 'DRIVE_SCOPE' | '
   CORS_DOWNLOADS?: string;
   DIRECT_LINK_PROTECTION?: string;
   FOLDER_PASSWORDS?: string;
+  WEBDAV?: string;
   BLOCKED_REGIONS?: string;
   BLOCKED_ASNS?: string;
   RENDER_HEAD_MD?: string;

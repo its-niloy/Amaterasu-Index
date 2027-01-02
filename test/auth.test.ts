@@ -6,7 +6,7 @@ import { fakeDrive } from './fake-drive';
 test('HMAC sessions reject tampering, expiry, excessive TTL and rotated credentials', async () => {
   const { env } = fakeDrive(), token = await signSession(env);
   assert.equal(await verifySession(env, token), true);
-  assert.equal(await verifySession(env, token.slice(0, -2) + 'xx'), false);
+  assert.equal(await verifySession(env, token.replace(/\.(.)/, (_, first) => '.' + (first === 'A' ? 'B' : 'A'))), false);
   assert.equal(await verifySession(env, await signSession(env, Date.now() - 1000)), false);
   assert.equal(await verifySession(env, await signSession(env, Date.now() + (SESSION_TTL + 60) * 1000)), false);
   assert.equal(await verifySession({ ...env, ADMIN_PASSWORD: 'rotated' }, token), false);

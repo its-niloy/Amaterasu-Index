@@ -7,11 +7,17 @@
   "preview_urls": false,
   "assets": {
     "directory": "./dist/client",
-    "not_found_handling": "single-page-application",
+    // Addresses without a file reach the Worker, which answers with the app under your site name.
+    "not_found_handling": "none",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/raw/*", "/thumb/*", "/*:*", "/download.aspx", "/findpath", "/logout"]
+    "run_worker_first": ["/", "/api/*", "/raw/*", "/thumb/*", "/*:*", "/download.aspx", "/findpath", "/logout", "/dav", "/dav/*"]
   },
+  // Settings added in the Cloudflare dashboard survive a deploy. Without this, one deploy could make a private index public.
+  "keep_vars": true,
   // Caps password guesses per IP. namespace_id is any number unique within your Cloudflare account.
   "ratelimits": [{ "name": "LOGIN_LIMITER", "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } }],
+  // Optional: keeps the admin's Activity history. Create a database with `npx wrangler d1 create amaterasu-activity`,
+  // put its ID here and uncomment. The binding must be called ACTIVITY.
+  // "d1_databases": [{ "binding": "ACTIVITY", "database_name": "amaterasu-activity", "database_id": "<your database ID>" }],
   "vars": { "SITE_NAME": "Amaterasu Index", "DRIVE_ID": "root", "ROOT_LABEL": "My Drive", "DRIVE_SCOPE": "readonly" }
 }

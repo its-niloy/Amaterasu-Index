@@ -62,7 +62,8 @@
         {#if !form.embed}<li>Under <strong>Settings → Variables and Secrets</strong>, add each value listed below as a <strong>Secret</strong>.</li>{/if}
         <li>Choose <strong>Deploy</strong>. Your index is live at the <code>workers.dev</code> address shown.</li>
         {#if form.googleLogin}<li>Add <code>https://&lt;your Worker address&gt;/api/auth/google/callback</code> as a redirect URI on the {form.auth === 'service' ? 'sign-in' : ''} OAuth client.</li>{/if}
-        {#if downloadOrigin() && downloadOrigin() !== 'invalid'}<li>Repeat steps 1 to 3 for a second Worker, and connect it to <code>{downloadOrigin().replace('https://', '')}</code> under <strong>Settings → Domains &amp; Routes</strong>.</li>{/if}
+        {#if downloadOrigin() && downloadOrigin() !== 'invalid'}<li>Repeat these steps{form.googleLogin ? ', except the redirect URI,' : ''} for a second Worker, and connect it to <code>{downloadOrigin().replace('https://', '')}</code> under <strong>Settings → Domains &amp; Routes</strong>.</li>{/if}
+        <li>Optional: to keep an <strong>Activity history</strong> for admins, create a free database under <strong>D1 SQL database</strong>. Then, in your Worker’s <strong>Bindings</strong>, add it as a <strong>D1 database</strong> with the variable name <code>ACTIVITY</code>.</li>
       </ol>
       <p class="small muted">To change settings later, edit <code>AMATERASU_CONFIG</code> at the top of <code>worker.js</code> and deploy again. Values in Variables and Secrets override the ones in the code.</p>
     </aside>

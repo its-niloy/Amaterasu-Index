@@ -28,6 +28,9 @@ export async function assertion(account: ServiceAccount, scope: string, now = Ma
   return unsigned + '.' + b64url(signature);
 }
 
+/** Drops a token Google no longer accepts, so the next request gets a new one. */
+export function forgetToken(env: Env) { tokens.delete(tokenKey(env)); }
+
 export async function oauth(env: Env, subrequest: () => void): Promise<Token> {
   const account = serviceAccount(env);
   if (!account && (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REFRESH_TOKEN)) {

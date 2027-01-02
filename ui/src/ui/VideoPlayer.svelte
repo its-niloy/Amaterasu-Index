@@ -4,19 +4,24 @@
   import { rawUrl } from '../lib/api';
   import { bytes } from '../lib/format';
   import type { DriveFile } from '../../../shared/types';
+  import { rememberWatching } from '../lib/saved.svelte';
 
   /**
    * The Amaterasu stream player (from Amaterasu's file-to-link pages), in the index's design:
    * custom controls, ±10 s seek, buffered progress with hover time, audio and subtitle tracks,
    * speed, loop, picture-in-picture, theater mode, touch gestures, toasts and a shortcuts sheet.
    */
-  let { file, tracks = [], autoplay = false, download = null, next = null, onnext }: {
+  let { file, tracks = [], autoplay = false, download = null, next = null, onnext, mini = false, src = '' }: {
     file: DriveFile;
     tracks?: { label: string; lang: string; src: string }[];
     autoplay?: boolean;
     download?: string | null;
     next?: DriveFile | null;
     onnext?: () => void;
+    /** The small window that keeps playing while browsing: fewer buttons, and the page keeps its own keys. */
+    mini?: boolean;
+    /** Another address for the file, from a guest link. Those videos stay out of Continue watching. */
+    src?: string;
   } = $props();
 
   const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -26,7 +31,7 @@
   };
   // Where each video stopped, so it resumes there. Kept to the 100 most recent videos.
   const positions = {
-    read(): Record<string, number> { try { return JSON.parse(store.get('positions') || '{}'); } catch { return {}; } },
+    read(): Record<string, number> { try { return JSON.parse(store.get('positions') || '{}') || {}; } catch { return {}; } },
     save(id: string, seconds: number | null) {
       const all = this.read(); delete all[id];
       if (seconds !== null) all[id] = Math.floor(seconds);
@@ -34,6 +39,7 @@
     }
   };
   let savedAt = 0;
+  function keep(seconds: number | null) { positions.save(file.id, seconds); if (!src) rememberWatching(file.id, file.name, seconds, duration); }
   const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
   const time = (seconds: number) => {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -131,7 +137,8 @@
     try { sessionStorage.setItem('amaterasu_theater', String(theater)); } catch { /* Optional. */ }
     toast(theater ? 'Theater mode on' : 'Theater mode off', 'theater', 1200);
   }
-  $effect(() => { document.body.classList.toggle('player-theater', theater); });
+  $effect(() => { document.body.classList.toggle('player-theater', theater && !mini); });
+  $effect(() => { if (mini) panel = null; });
   onDestroy(() => { document.body.classList.remove('player-theater'); cancelAnimationFrame(frame); clearTimeout(idleTimer); clearTimeout(gestureTimer); });
 
   type WebkitVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitSupportsPresentationMode?: (mode: string) => boolean; webkitSetPresentationMode?: (mode: string) => void; webkitPresentationMode?: string };
@@ -197,7 +204,7 @@
     if (!video) return;
     current = video.currentTime;
     duration = Number.isFinite(video.duration) ? video.duration : 0;
-    if (Math.abs(current - savedAt) >= 5) { savedAt = current; positions.save(file.id, current); }
+    if (Math.abs(current - savedAt) >= 5) { savedAt = current; keep(current); }
     if (showStats) {
       const quality = video.getVideoPlaybackQuality?.();
       let ahead = 0;
@@ -235,7 +242,7 @@
 
   function retry() { failed = ''; video?.load(); video?.play().catch(() => {}); }
 
-  function onEnded() { positions.save(file.id, null); if (autoNext && next && onnext) { toast(`Up next: ${next.name}`, 'skip-forward'); setTimeout(onnext, 800); } }
+  function onEnded() { keep(null); if (autoNext && next && onnext) { toast(`Up next: ${next.name}`, 'skip-forward'); setTimeout(onnext, 800); } }
 
   // Preferences carry over between videos, like the stream player.
   $effect(() => {
@@ -260,7 +267,7 @@
   $effect(() => { void tracks.length; tick().then(readTracks); });
 
   function onKey(event: KeyboardEvent) {
-    if (!video || help?.open) return;
+    if (!video || mini || document.querySelector('dialog[open]')) return;
     const target = event.target as HTMLElement | null;
     if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;
     if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'd') { event.preventDefault(); showStats = !showStats; return; }
@@ -334,12 +341,12 @@
 <svelte:document onfullscreenchange={() => fullscreen = !!document.fullscreenElement} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="am-player" class:is-paused={paused} class:is-idle={idle} class:is-ready={ready} class:is-theater={theater} bind:this={shell}
+<div class="am-player" data-scheme="dark" class:is-paused={paused} class:is-idle={idle} class:is-ready={ready} class:is-theater={theater && !mini} class:is-mini={mini} bind:this={shell}
   onmousemove={wake} onmouseleave={() => { if (!paused && !dragging) { clearTimeout(idleTimer); idleTimer = window.setTimeout(() => idle = true, 600); } }}
   ontouchstart={touchStart} ontouchmove={touchMove} ontouchend={touchEnd}>
   <!-- Captions come from subtitle files beside the video, when there are any. -->
   <!-- svelte-ignore a11y_media_has_caption -->
-  <video bind:this={video} playsinline preload="metadata" {autoplay} src={rawUrl(file.id)} poster={'/api/thumb/' + encodeURIComponent(file.id)}
+  <video bind:this={video} playsinline preload="metadata" {autoplay} src={src || rawUrl(file.id)} poster={src ? undefined : '/api/thumb/' + encodeURIComponent(file.id)}
     style:filter={brightness === 1 ? undefined : `brightness(${brightness})`}
     onplay={() => { paused = false; wake(); }} onpause={() => { paused = true; idle = false; }}
     onvolumechange={() => { if (!video) return; volume = video.volume; muted = video.muted; store.set('volume', String(volume)); store.set('muted', String(muted)); }}
@@ -580,13 +587,17 @@
   @keyframes am-toast-out { from { opacity: 1; } to { opacity: 0; transform: translateY(-8px); } }
   @media (prefers-reduced-motion: reduce) { .am-player *, .am-help * { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
 
+  .am-player.is-mini { min-height: 0; aspect-ratio: 16 / 9; }
+  .is-mini :is(.am-topbar, .am-surface > .am-btn:not(.am-play, .am-seek), .am-volume, .am-big-play) { display: none; }
+  .is-mini .am-controls { padding: 0.5rem 0.25rem 0.25rem; }
+  @media (pointer: coarse) { .am-btn { width: 2.75rem; } }
   @media (max-width: 52rem) { .am-desktop { display: none; } }
   @media (max-width: 40rem) {
     .am-player { aspect-ratio: 16 / 10; min-height: 11rem; }
     .am-big-play { display: none; }
     .am-controls { padding: 1rem 0.5rem 0.5rem; }
     .am-surface { gap: 0.25rem; padding: 0.375rem 0.5rem 0.5rem; }
-    .am-btn { width: 2rem; height: 2rem; }
+    .am-btn { width: 2.5rem; height: 2.75rem; }
     .am-seek { width: 2.375rem; }
     .am-time { font-size: 0.6875rem; padding-inline: 0.25rem; }
     .am-panel { right: 0.5rem; bottom: 5.25rem; width: min(18.5rem, calc(100% - 1rem)); padding: 0.625rem; }

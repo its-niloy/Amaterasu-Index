@@ -71,7 +71,13 @@ async function drive<T>(path: string, data: TokenResponse): Promise<T> {
 }
 
 export const account = (data: TokenResponse) => drive<{ user: { emailAddress: string; displayName?: string } }>('about?fields=user(emailAddress,displayName)', data).then(r => r.user);
-export const sharedDrives = (data: TokenResponse) => drive<{ drives?: { id: string; name: string }[] }>('drives?pageSize=100&fields=drives(id,name)', data).then(r => r.drives || []);
+export async function sharedDrives(data: TokenResponse) {
+  const found: { id: string; name: string }[] = [];
+  for (let page = ''; ;) {
+    const result = await drive<{ drives?: typeof found; nextPageToken?: string }>('drives?pageSize=100&fields=nextPageToken,drives(id,name)' + (page && '&pageToken=' + encodeURIComponent(page)), data);
+    found.push(...result.drives || []); if (!result.nextPageToken) return found; page = result.nextPageToken;
+  }
+}
 export const folder = (id: string, data: TokenResponse) => drive<{ id: string; name: string; mimeType: string }>(`files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=id,name,mimeType`, data);
 
 /** Accepts "root", a Drive folder or shared drive link, or a bare ID. */
@@ -88,7 +94,7 @@ export interface ServiceAccountKey { client_email: string; private_key: string }
 /** Reads a service account JSON key and explains what is wrong with it in plain words. */
 export function parseServiceAccount(text: string): ServiceAccountKey {
   let key: Partial<ServiceAccountKey> & { type?: string };
-  try { key = JSON.parse(text); } catch { throw new Error('That isn’t valid JSON. Paste the whole key file, including the { and }.'); }
+  try { key = JSON.parse(text); if (!key || typeof key !== 'object') throw new Error(); } catch { throw new Error('That isn’t valid JSON. Paste the whole key file, including the { and }.'); }
   if (key.type && key.type !== 'service_account') throw new Error('This JSON is not a service account key. Create a key under IAM & Admin → Service Accounts → Keys.');
   if (typeof key.client_email !== 'string' || typeof key.private_key !== 'string' || !key.private_key.includes('PRIVATE KEY')) throw new Error('The key is missing client_email or private_key. Download a new JSON key.');
   return key as ServiceAccountKey;
@@ -97,9 +103,8 @@ export function parseServiceAccount(text: string): ServiceAccountKey {
 /** Gets an access token for a service account by signing its JWT in the browser. */
 export async function serviceToken(text: string, access: Access): Promise<TokenResponse> {
   const key = parseServiceAccount(text);
-  const der = Uint8Array.from(atob(key.private_key.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '').replace(/\s+/g, '')), c => c.charCodeAt(0));
   let signer: CryptoKey;
-  try { signer = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']); }
+  try { const der = Uint8Array.from(atob(key.private_key.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '').replace(/\s+/g, '')), c => c.charCodeAt(0)); signer = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']); }
   catch { throw new Error('The private key in this JSON could not be read. Download a new key.'); }
   const now = Math.floor(Date.now() / 1000), text64 = (value: object) => b64url(new TextEncoder().encode(JSON.stringify(value)));
   const unsigned = text64({ alg: 'RS256', typ: 'JWT' }) + '.' + text64({ iss: key.client_email, scope: SCOPES[access], aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
@@ -124,6 +129,8 @@ export async function manualSignInUrl(clientId: string, access: Access) {
 }
 export async function manualSignInFinish(pasted: string, clientId: string, clientSecret: string): Promise<TokenResponse & { refresh_token: string }> {
   let code = pasted.trim(), state: string | null = null;
+  // Browsers often hide the http:// of an address, so it can be missing from the copy.
+  if (/^localhost\b/i.test(code)) code = 'http://' + code; else if (/%2f/i.test(code) && !code.includes('://')) code = decodeURIComponent(code);
   try { const params = new URL(code).searchParams; if (params.get('error')) throw new Error(params.get('error') === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google reported: ' + params.get('error')); code = params.get('code') || ''; state = params.get('state'); }
   catch (error) { if (error instanceof Error && /Google/.test(error.message)) throw error; }
   if (!code) throw new Error('That address has no code in it. Copy the whole address from the page that failed to load.');

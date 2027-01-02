@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
+  import HomeRows from '../ui/HomeRows.svelte';
   import { appState } from '../lib/stores.svelte';
   import { browseUrl, searchUrl } from '../lib/api';
   const drives = $derived(appState.config?.drives || []);
@@ -7,6 +8,7 @@
 <!-- Google Drive Index's home page: every drive, each opening at /N:/. -->
 <div class="page drives-page">
   <header class="page-head"><h1>{appState.config?.rootLabel || 'All drives'}</h1><p>Choose a drive to browse.</p></header>
+  <HomeRows />
   <ul class="drive-grid" aria-label="Drives">
     {#each drives as drive, index (index)}
       <li><a class="panel drive-card" href={browseUrl('/', index)}><span class="tile tile-lg"><Icon name="drive" size={22} /></span><span class="drive-card-text"><strong class="truncate">{drive.name}</strong><span class="small muted numeric">/{index}:/</span></span><Icon name="chevron" size={18} class="drive-card-arrow" /></a></li>

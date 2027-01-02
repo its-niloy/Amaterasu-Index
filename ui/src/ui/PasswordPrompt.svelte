@@ -3,11 +3,11 @@
   import { api, message } from '../lib/api';
   import { toast } from '../lib/stores.svelte';
   /** The folder to unlock (a `/path/` inside the current drive) and what to do once it opens. */
-  let { path, onunlock }: { path: string; onunlock: () => void } = $props();
+  let { path, id = '', onunlock }: { path: string; /** Picks between folders of the same name. */ id?: string; onunlock: () => void } = $props();
   let password = $state(''), busy = $state(false), error = $state('');
   async function unlock() {
     busy = true; error = '';
-    try { await api.unlock(path, password); password = ''; toast('Folder unlocked.'); onunlock(); }
+    try { await api.unlock(path, password, id); password = ''; toast('Folder unlocked.'); onunlock(); }
     catch (e) { error = message(e); }
     finally { busy = false; }
   }
