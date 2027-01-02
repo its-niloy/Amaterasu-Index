@@ -44,7 +44,7 @@ export const api = {
   activity: (kind: string, before = 0, signal?: AbortSignal) => request<ActivityPage>('/api/activity?' + new URLSearchParams({ kind, before: String(before) }), { signal }),
   recent: (pageToken = '', signal?: AbortSignal) => request<DriveListResponse>('/api/recent?' + withDrive(pageToken ? { pageToken } : {}), { signal }),
   /** Restoring from here sends no folder: the server finds where each item was. */
-  trash: (pageToken = '', signal?: AbortSignal) => request<DriveListResponse>('/api/trash?' + withDrive(pageToken ? { pageToken } : {}), { signal }),
+  trash: (pageToken = '', signal?: AbortSignal, here = false) => request<DriveListResponse>('/api/trash?' + withDrive({ ...(pageToken ? { pageToken } : {}), ...(here ? { here: '1' } : {}) }), { signal }),
   share: (id: string, expires: number, password: string) => json<{ token: string; expires: number }>('/api/share', { id, expires, ...(password ? { password } : {}) }),
   shared: (token: string, signal?: AbortSignal) => request<SharedItem>('/api/share/' + encodeURIComponent(token), { signal }),
   sharedFiles: (token: string, id = '', pageToken = '', signal?: AbortSignal) => request<SharedListing>(`/api/share/${encodeURIComponent(token)}/files` + query({ id, pageToken }), { signal }),
@@ -52,7 +52,7 @@ export const api = {
   quota: () => request<DriveAboutResponse>('/api/quota?' + withDrive({})),
   folder: (path: string, name: string, reuse = false, drive = activeDrive, folderId = knownFolder(path, drive)) => json<{ folder: DriveFile; existed: boolean }>('/api/manage/folder?' + withDrive({}, drive), { path, name, reuse, folderId }),
   rename: (path: string, id: string, name: string, folderId = '') => json<{ item: DriveFile }>('/api/manage/rename?' + withDrive({}), { path, id, name, folderId }, 'PATCH'),
-  async batch(action: 'move' | 'copy' | 'trash' | 'restore', path: string, ids: string[], to?: string, folderId = '', toId = to ? knownFolder(to) : '', drive = activeDrive) {
+  async batch(action: 'move' | 'copy' | 'trash' | 'restore' | 'erase' | 'erase-live', path: string, ids: string[], to?: string, folderId = '', toId = to ? knownFolder(to) : '', drive = activeDrive) {
     const results: MutationResult[] = [];
     for (let offset = 0; offset < ids.length; offset += 12) {
       try {

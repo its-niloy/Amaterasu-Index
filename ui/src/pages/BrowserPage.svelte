@@ -96,7 +96,6 @@
       appState.directory = { path: data.path, files: data.files, updated: Date.now() };
     } catch (e) { if (at === generation) error = message(e); } finally { if (at === generation) busy = false; }
   }
-  function choose(id: string) { selected = selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id]; }
   function open(next: typeof action, file?: DriveFile) { action = next; item = file || null; actionIds = file ? [file.id] : [...selected]; name = next === 'rename' ? file?.name || '' : ''; destination = path; actionError = ''; }
   /** Dragging items onto a folder row moves them there, without the dialog. */
   async function transfer(action: 'move' | 'copy', from: string, ids: string[], folderId: string | undefined, to: string, toId: string | undefined, where: string) {
@@ -140,7 +139,6 @@
     else if (key === '/') run(() => document.getElementById('file-search')?.focus());
     else if (key === 'Enter' && chosen.length === 1 && !target.closest('a, button')) run(() => navigate(itemUrl(chosen[0])));
     else if (!canManage) return;
-    else if ((key === 'Delete' || key === '#') && chosen.length) run(() => open('trash'));
     else if ((key === 'F2' || key === 'n') && chosen.length === 1) run(() => open('rename', chosen[0]));
     else if ((lower === 'z' || lower === 'm') && !event.shiftKey && chosen.length) run(() => open('move'));
     else if (key === 'F' && event.shiftKey) run(() => open('folder'));
@@ -176,7 +174,10 @@
     {/if}
     {#if error}<div class="feedback" data-tone="danger" role="alert"><Icon name="alert" /><span>{error}</span><button class="btn-quiet" type="button" onclick={() => revision++}>Retry</button></div>{/if}
     {#if data?.uncheckedShortcuts}<div class="feedback" data-tone="warning"><span>{data.uncheckedShortcuts} {data.uncheckedShortcuts === 1 ? 'shortcut was' : 'shortcuts were'} not checked in time and {data.uncheckedShortcuts === 1 ? 'is' : 'are'} not shown.</span><button class="btn-quiet" type="button" disabled={busy} onclick={() => revision++}>Check the rest</button></div>{/if}
-    {#if busy && !data}<div class="skeleton-rows" role="status"><span class="visually-hidden">Loading files…</span>{#each { length: 6 } as _}<i></i>{/each}</div>{:else if data?.files.length && !shown.length}<EmptyState icon="search" title="No matching files" description={'Nothing loaded here has “' + filter.trim() + '” in its name.' + (data.nextPageToken ? ' Scroll down to load more.' : '')} />{:else if data?.files.length}<FileList files={shown} {grid} {selected} onselect={choose} {sort} dir={direction} onsort={(field) => { if (sort === field) direction = direction === 'asc' ? 'desc' : 'asc'; else { sort = field; direction = 'asc'; } }} manageable={canManage} onmanage={(next, file) => open(next, file)} onmovedrop={canManage ? dropOn : undefined} cut={clipboard.items?.mode === 'cut' && clipboard.items.drive === appState.drive && clipboard.items.path === path ? clipboard.items.ids : []} />{:else if !error}<EmptyState title="This folder is empty" description={canManage ? 'Upload a file or create a folder to get started.' : 'Files will appear here when they are added.'} />{/if}
+    {#if busy && !data}<div class="skeleton-rows" role="status"><span class="visually-hidden">Loading files…</span>{#each { length: 6 } as _}<i></i>{/each}</div>{:else if data?.files.length && !shown.length}<EmptyState icon="search" title="No matching files" description={'Nothing loaded here has “' + filter.trim() + '” in its name.' + (data.nextPageToken ? ' Scroll down to load more.' : '')} />{:else if data?.files.length}<FileList files={shown} {grid} bind:selected ondeleted={(ids, removed) => {
+      if (removed && data) data = { ...data, files: data.files.filter(file => !ids.includes(file.id)) };
+      if (!removed) revision++;
+    }} {sort} dir={direction} onsort={(field) => { if (sort === field) direction = direction === 'asc' ? 'desc' : 'asc'; else { sort = field; direction = 'asc'; } }} manageable={canManage} onmanage={(next, file) => open(next, file)} onmovedrop={canManage ? dropOn : undefined} cut={clipboard.items?.mode === 'cut' && clipboard.items.drive === appState.drive && clipboard.items.path === path ? clipboard.items.ids : []} />{:else if !error}<EmptyState title="This folder is empty" description={canManage ? 'Upload a file or create a folder to get started.' : 'Files will appear here when they are added.'} />{/if}
     {#if data?.nextPageToken}<div class="load-more" bind:this={sentinel}><button class="btn-quiet" type="button" disabled={busy} onclick={more}>{busy ? 'Loading…' : 'Load more files'}</button></div>{/if}
     <footer class="explorer-footer spread"><span class="small muted numeric">{data ? summary : 'Drive explorer'}</span><a class="btn btn-link" href={'/api/links?' + new URLSearchParams({ drive: String(appState.drive), path, ...(folderHint ? { id: folderHint } : {}) })} download><Icon name="download" size={14} />Download links</a></footer>
   </section>

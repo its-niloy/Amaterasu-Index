@@ -9,6 +9,8 @@
   import CopyButton from '../ui/CopyButton.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import Icon, { fileIcon } from '../ui/Icon.svelte';
+  import DeleteSelection from '../ui/DeleteSelection.svelte';
+  import { selectRange } from '../lib/selection';
   import Modal from '../ui/Modal.svelte';
 
   type Kind = 'video' | 'image' | 'audio' | 'archive' | 'other';
@@ -31,7 +33,7 @@
   function begin() {
     kept.scan?.stop(); const drive = currentDrive();
     scan = kept.scan = new Scan({ path, folderId }, (body, signal) => api.scan(body, drive, signal)); kept.key = key;
-    zoomed = picked = hover = null; filter = ''; open = new Set(); scan.onchange = arrived; void scan.run(); redraw();
+    zoomed = picked = hover = null; selection = []; anchor = undefined; filter = ''; open = new Set(); scan.onchange = arrived; void scan.run(); redraw();
   }
   $effect(() => {
     const current = key; if (!current) return;
@@ -79,7 +81,47 @@
   function toggle(node: MapNode) { if (!open.delete(node)) open.add(node); version++; }
 
   /** Selecting anywhere updates the list, the bar and the map together. */
-  function pick(node: MapNode | null, fromMap = false) {
+  let selection = $state.raw<MapNode[]>([]);
+  let anchor: MapNode | undefined;
+  const visibleSelection = $derived(selection.filter(node => node.parent && (rows.some(row => row.node === node) || boxes.some(box => box.node === node && !box.rest))));
+  const selectable = $derived(visibleSelection.filter(node => {
+    if (blocked(node)) return false;
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (visibleSelection.includes(parent) && !blocked(parent)) return false;
+    }
+    return true;
+  }));
+  const removedNodes = new Map<string, { node: MapNode; parent: MapNode; scan: Scan }>();
+  function applyDeletion(ids: string[], removed: boolean) {
+    if (!scan) return;
+    if (removed) {
+      for (const node of selection) {
+        if (!node.parent || !ids.includes(node.file.id)) continue;
+        removedNodes.set(node.file.id, { node, parent: node.parent, scan });
+        scan.remove(node);
+      }
+      picked = hover = null;
+      selection = [];
+    } else {
+      for (const id of ids) {
+        const entry = removedNodes.get(id);
+        if (entry?.scan === scan) scan.restore(entry.node, entry.parent);
+        removedNodes.delete(id);
+      }
+    }
+    version++;
+  }
+  function clickPick(node: MapNode, event: MouseEvent, fromMap = false) {
+    const ordered = fromMap ? [...new Set(boxes.filter(box => !box.rest && box.node.parent).map(box => box.node))] : rows.map(row => row.node).filter(node => node.parent);
+    selection = selectRange(selection, ordered, anchor, node, event);
+    if (!event.shiftKey || !anchor) anchor = node;
+    pick(selection.includes(node) ? node : selection.at(-1) || null, fromMap, true);
+  }
+  function pick(node: MapNode | null, fromMap = false, keepSelection = false) {
+    if (!keepSelection) {
+      selection = node ? [node] : [];
+      anchor = node ?? undefined;
+    }
     picked = node; if (!node) return;
     const chain = lineage(node); for (const parent of chain.slice(0, -1)) open.add(parent);
     if (zoomed && !chain.includes(zoomed)) zoomed = null;
@@ -90,7 +132,7 @@
     if (!node?.kids || !view) return;
     const chain = lineage(node), inward = node !== view && chain.includes(view);
     // Going back closes the folders that were left, so the list matches the map.
-    picked = hover = null; if (inward) open.add(node); else open = new Set(chain); version++; void reveal();
+    picked = hover = null; selection = []; anchor = undefined; if (inward) open.add(node); else open = new Set(chain); version++; void reveal();
     if (node === view) return;
     const from = view, before = boxes.find(b => b.node === node);
     zoomed = node.parent ? node : null;
@@ -183,16 +225,16 @@
       frame = requestAnimationFrame(show); return;
     }
     move = null; ctx.drawImage(base, 0, 0); ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    for (const node of [hover, picked]) {
+    for (const node of new Set([hover, picked, ...selection])) {
       const box = node && boxes.find(b => b.node === node && !b.rest); if (!box) continue;
       const { x, y, w, h, r } = face(box); ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
-      if (node !== picked) { ctx.fillStyle = ink.veil; ctx.fill(); if (w > 3 && h > 3) outline(ctx, x, y, w, h, r, ink.focus); continue; }
+      if (node !== picked && !(node && selection.includes(node))) { ctx.fillStyle = ink.veil; ctx.fill(); if (w > 3 && h > 3) outline(ctx, x, y, w, h, r, ink.focus); continue; }
       ctx.lineWidth = 4; ctx.strokeStyle = ink.ground; ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = ink.focus; ctx.stroke();
     }
   }
   let fonts = $state(false); void document.fonts.ready.then(() => fonts = true);
   $effect(() => { void [boxes, filter, appState.scheme, fonts]; if (canvas && width && height) { draw(); untrack(show); } });
-  $effect(() => { void [hover, picked]; untrack(show); });
+  $effect(() => { void [hover, picked, selection]; untrack(show); });
   $effect(() => () => cancelAnimationFrame(frame));
 
   function at(event: MouseEvent) {
@@ -201,6 +243,7 @@
     return node && node !== view ? node : null;
   }
   function zoomAt(event: MouseEvent) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
     // Zooms to the nearest folder around the pointer whose name can be read, or else the outermost one.
     let node = at(event); while (node && node.parent !== view && !(node.kids && boxes.find(b => b.node === node)?.head)) node = node.parent;
     goTo(node);
@@ -217,11 +260,11 @@
   }
   const ARROWS: Record<string, [number, number]> = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
   function mapKeys(event: KeyboardEvent) {
-    const act = event.key === 'Enter' ? picked && (() => enter(picked!)) : event.key === 'Backspace' ? () => goTo(view?.parent) : event.key === 'Escape' ? () => pick(null) : event.key === 'Delete' ? () => ask(picked) : ARROWS[event.key] && (() => pick(neighbour(...ARROWS[event.key]), true));
+    const act = event.key === 'Enter' ? picked && (() => enter(picked!)) : event.key === 'Backspace' ? () => goTo(view?.parent) : event.key === 'Escape' ? () => pick(null) : ARROWS[event.key] && (() => pick(neighbour(...ARROWS[event.key]), true));
     if (act && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); act(); }
   }
   const rowAt = (event: Event) => { const row = (event.target as Element).closest<HTMLElement>('[data-row]'); return row ? rows[Number(row.dataset.row)]?.node : undefined; };
-  function treeClick(event: MouseEvent) { const node = rowAt(event); if (!node) return; if (node.kids && node.parent && (event.target as Element).closest('.twist')) toggle(node); else { if (!node.parent) goTo(node); pick(node); } }
+  function treeClick(event: MouseEvent) { const node = rowAt(event); if (!node) return; if (node.kids && node.parent && (event.target as Element).closest('.twist')) toggle(node); else { if (!node.parent) goTo(node); else clickPick(node, event); } }
   function treeKeys(event: KeyboardEvent) {
     const index = rows.findIndex(r => r.node === active), node = active; if (!node || event.ctrlKey || event.metaKey || event.altKey) return;
     const to = (i: number) => { const row = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (row) pick(row.node); }, page = Math.max(1, Math.floor(listHeight / ROW) - 2);
@@ -229,7 +272,7 @@
       ArrowDown: () => to(picked ? index + 1 : 0), ArrowUp: () => to(index - 1), Home: () => to(0), End: () => to(rows.length - 1), PageDown: () => to(index + page), PageUp: () => to(index - page),
       ArrowRight: () => { if (!node.kids) return; if (!node.parent || open.has(node)) to(index + 1); else { picked = node; toggle(node); } },
       ArrowLeft: () => { if (node.kids && node.parent && open.has(node)) { picked = node; toggle(node); } else if (node.parent && tab === 'tree') pick(node.parent); },
-      Enter: () => enter(node), Backspace: () => goTo(view?.parent), Delete: () => ask(node)
+      Enter: () => enter(node), Backspace: () => goTo(view?.parent)
     };
     if (keys[event.key]) { event.preventDefault(); keys[event.key](); }
   }
@@ -246,7 +289,7 @@
       const [result] = await api.batch('trash', located(node.parent).path, [node.file.id], undefined, node.parent.file.id);
       if (!result.ok) { trashError = result.error || 'Drive could not move this item to trash.'; return; }
       if (zoomed && lineage(zoomed).includes(node)) zoomed = node.parent.parent ? node.parent : null;
-      const parent = node.parent; current.remove(node); asking = picked = hover = null; version++;
+      const parent = node.parent; current.remove(node); asking = picked = hover = null; selection = []; version++;
       offerUndo(`“${node.file.name}” moved to trash.`, { path: located(parent).path, folderId: parent.file.id, drive: appState.drive }, [node.file.id], () => { current.restore(node, parent); version++; }); invalidateDirectory(); void refreshQuota();
     } catch (e) { trashError = message(e); } finally { saving = false; }
   }
@@ -268,11 +311,11 @@
           <div class="storage-head"><div class="segmented" role="group" aria-label="List"><button type="button" aria-pressed={tab === 'tree'} onclick={() => changeTab('tree')}>Folders</button><button type="button" aria-pressed={tab === 'files'} onclick={() => changeTab('files')}>Largest files</button></div>
             <div class="storage-status">{#if status.running}<span class="spinner"></span><span>{files(status.files)} found</span><button type="button" class="btn-quiet" onclick={() => scan?.stop()}>Stop</button>{:else}<span>{bytes(status.size)} in {files(status.files)}</span><button type="button" class="btn-quiet" onclick={begin}><Icon name="refresh" size={16} />Scan again</button>{/if}</div></div>
           <div class="storage-scroll tree" class:flat={tab === 'files'} role="treegrid" tabindex="0" aria-label={tab === 'tree' ? 'Files and folders by size' : 'Largest files'} aria-rowcount={rows.length + 1} aria-activedescendant={active ? rowId(active) : undefined}
-            bind:this={scroller} bind:clientHeight={listHeight} onscroll={() => scrollTop = scroller!.scrollTop} onclick={treeClick} ondblclick={(e) => { if (!(e.target as Element).closest('.twist')) { const node = rowAt(e); if (node?.kids) goTo(node); } }} onkeydown={treeKeys} onmouseover={(e) => hover = rowAt(e) || null} onfocus={() => {}} onmouseleave={() => hover = null}>
+            bind:this={scroller} bind:clientHeight={listHeight} onscroll={() => scrollTop = scroller!.scrollTop} onclick={treeClick} ondblclick={(e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !(e.target as Element).closest('.twist')) { const node = rowAt(e); if (node?.kids) goTo(node); } }} onkeydown={treeKeys} onmouseover={(e) => hover = rowAt(e) || null} onfocus={() => {}} onmouseleave={() => hover = null}>
             <div class="tree-row tree-head" role="row" aria-rowindex={1}><span role="columnheader">Name</span><span role="columnheader">Share of {tab === 'tree' ? 'parent' : 'drive'}</span><span role="columnheader">Size</span><span role="columnheader">{tab === 'tree' ? 'Files' : 'Location'}</span><span role="columnheader">Modified</span></div>
             <div role="presentation" style:height="{rows.length * ROW}px" style:padding-top="{first * ROW}px">
               {#each shown as { node, depth, expanded }, i (node.file.id)}
-                <div class="tree-row" role="row" id={rowId(node)} data-row={first + i} aria-rowindex={first + i + 2} aria-level={tab === 'tree' ? depth + 1 : undefined} aria-selected={node === picked} aria-expanded={tab === 'tree' && node.kids ? expanded : undefined} class:is-active={node === active}>
+                <div class="tree-row" role="row" id={rowId(node)} data-row={first + i} aria-rowindex={first + i + 2} aria-level={tab === 'tree' ? depth + 1 : undefined} aria-selected={selection.includes(node)} aria-expanded={tab === 'tree' && node.kids ? expanded : undefined} class:is-active={node === active}>
                   <span class="tree-name" role="gridcell" style:--d={depth}>{#if tab === 'tree'}<span class="twist">{#if node.kids && depth}<Icon name="chevron" size={14} />{/if}</span>{/if}<span class="kind">{#if node.kids}<Icon name="folder" size={16} />{:else}<i class="swatch" style:--c="var(--map-{kindOf(node)})"></i>{/if}</span><span title={node.file.name}>{node.file.name}</span></span>
                   <span class="share" role="gridcell"><i style:--w="{share(node)}%"></i>{share(node).toFixed(1)}%</span>
                   <span role="gridcell">{bytes(node.size)}</span>
@@ -289,7 +332,7 @@
       <div class="pick-bar" role="group" aria-label="Selected item">
         <div class="pick-where"><button class="btn-icon" type="button" disabled={!view.parent} onclick={() => goTo(view.parent)} aria-label="Zoom map out to parent folder" title="Zoom out"><Icon name="back" /></button>
           <nav class="trail" aria-label="Location">{#each lineage(item) as node, i (node.file.id)}{#if i}<Icon name="chevron" size={14} />{/if}<button type="button" title={node.file.name} aria-current={node === item ? 'true' : undefined} onclick={() => goTo(node)}><span>{node.file.name}</span></button>{/each}</nav></div>
-        <span class="pick-size">{itemSize}</span>
+        <span class="pick-size">{visibleSelection.length > 1 ? visibleSelection.length + ' selected' : itemSize}</span>
         <div class="pick-actions">{#if item.kids}{#if item !== view}<button type="button" class="btn-primary" onclick={() => goTo(item)}><Icon name="zoom-in" size={16} />Zoom in</button>{/if}<a class="btn btn-quiet" href={itemUrl(located(item))} title="Open folder"><Icon name="folder-open" size={16} /><span>Open folder</span></a>
           {:else}{@const archive = kindOf(item) === 'archive'}{#if !archive}<a class="btn btn-primary" href={itemUrl(located(item))}><Icon name="eye" size={16} />Preview</a>{/if}{#if canDownload(item.file, appState.config)}<a class="btn {archive ? 'btn-primary' : 'btn-quiet'}" href={downloadUrl(located(item))} download title="Download"><Icon name="download" size={16} /><span>Download</span></a>{/if}<a class="btn btn-quiet" href={itemUrl(located(item.parent!))} title="Open folder"><Icon name="folder-open" size={16} /><span>Open folder</span></a>{/if}
           <CopyButton value={location.origin + itemUrl(located(item))} />
@@ -298,13 +341,14 @@
       <div class="map-stage"><i hidden bind:this={probe}></i>
         <!-- svelte-ignore a11y_no_interactive_element_to_noninteractive_role (the canvas handles its own arrow keys) -->
         <canvas bind:this={canvas} bind:clientWidth={width} bind:clientHeight={height} tabindex="0" role="application" aria-label="Map of files by size. Use arrow keys to move between boxes, Enter to zoom into a folder or preview a file, and Backspace to zoom out. The same items are in the list above the map."
-          onpointermove={(e) => { if (e.pointerType !== 'touch') hover = at(e); }} onpointerleave={() => hover = null} onclick={(e) => { const node = at(e); if (node) pick(node, true); }} ondblclick={zoomAt} onkeydown={mapKeys}></canvas>
+          onpointermove={(e) => { if (e.pointerType !== 'touch') hover = at(e); }} onpointerleave={() => hover = null} onclick={(e) => { const node = at(e); if (node) clickPick(node, e, true); }} ondblclick={zoomAt} onkeydown={mapKeys}></canvas>
         {#if !status.running && !view.size}<p class="map-empty small muted">Nothing in this folder takes up space.</p>{/if}
         {#if hover && boxes.length && canvas?.matches(':hover')}<div class="map-tip" style:left={pointer.x < width / 2 ? pointer.x + 22 + 'px' : 'auto'} style:right={pointer.x < width / 2 ? 'auto' : width - pointer.x + 16 + 'px'} style:top={pointer.y < height / 2 ? pointer.y + 26 + 'px' : 'auto'} style:bottom={pointer.y < height / 2 ? 'auto' : height - pointer.y + 16 + 'px'}><strong>{hover.file.name}</strong>{hover.kids ? 'Folder' : WORDS[kindOf(hover)]}, {bytes(hover.size)}, in {lineage(hover).slice(0, -1).map(n => n.file.name).join(' / ')}</div>{/if}
       </div>
     </section>{/if}
   {/if}
 </div>
+{#if canManage}<DeleteSelection files={selectable.map(node => node.file)} onchange={applyDeletion} />{/if}
 {#if asking}
   <Modal title="Move to trash" onclose={() => { if (!saving) asking = null; }}>
     {#if asking.kids}<p>“{asking.file.name}” and everything in it will move to Google Drive’s trash: <strong>{partial ? 'at least ' : ''}{files(asking.files)}, {bytes(asking.size)}</strong>.</p>{:else}<p>“{asking.file.name}” (<strong>{bytes(asking.size)}</strong>) will move to Google Drive’s trash.</p>{/if}

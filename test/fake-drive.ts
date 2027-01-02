@@ -50,7 +50,7 @@ export function fakeDrive() {
       // As Google does: relevance is the only order for a search inside documents.
       if (inside.length && order) return Response.json({ error: 'Sorting is not supported for queries with fullText terms.' }, { status: 403 });
       const mime = /mimeType = '([^']+)'/.exec(q)?.[1], excludedMimes = [...q.matchAll(/mimeType != '([^']+)'/g)].map(m => m[1]), mimePart = /mimeType contains '([^']+)'/.exec(q)?.[1];
-      const found = files.filter(f => !!f.trashed === q.includes('trashed = true') && f.name !== '.password' && (parents.length ? f.parents?.some(p => parents.includes(p)) : f.parents && f.parents[0] !== 'outside-root') && inside.every(s => (f.name + ' ' + (texts[f.id] || '')).includes(s)) && (!since || (f.modifiedTime || '') >= since) && (!until || (f.modifiedTime || '') < until) && (!equal || f.name === equal) && contains.every(s => f.name.includes(s)) && (!mime || f.mimeType === mime) && !excludedMimes.includes(f.mimeType) && (!mimePart || f.mimeType.includes(mimePart))).map(f => ({ ...f }));
+      const found = files.filter(f => !!f.trashed === q.includes('trashed = true') && (!q.includes('appProperties has') || f.appProperties?.[/key='([^']+)'/.exec(q)![1]] === '1') && f.name !== '.password' && (parents.length ? f.parents?.some(p => parents.includes(p)) : f.parents && f.parents[0] !== 'outside-root') && inside.every(s => (f.name + ' ' + (texts[f.id] || '')).includes(s)) && (!since || (f.modifiedTime || '') >= since) && (!until || (f.modifiedTime || '') < until) && (!equal || f.name === equal) && contains.every(s => f.name.includes(s)) && (!mime || f.mimeType === mime) && !excludedMimes.includes(f.mimeType) && (!mimePart || f.mimeType.includes(mimePart))).map(f => ({ ...f }));
       const by = /^(modifiedTime|createdTime|quotaBytesUsed)( desc)?$/.exec(order);
       if (by) found.sort((a, b) => { const read = (f: DriveFile) => by[1] === 'quotaBytesUsed' ? Number(f.size || 0) : Date.parse(f[by[1] as 'modifiedTime' | 'createdTime'] || '') || 0; return (read(a) - read(b)) * (by[2] ? -1 : 1); });
       const from = Number(url.searchParams.get('pageToken') || 0), to = from + Number(url.searchParams.get('pageSize') || 100);
@@ -60,6 +60,7 @@ export function fakeDrive() {
     const file = files.find(f => f.id === (fileId === 'root' ? 'root-id' : fileId));
     if (!file) return Response.json({ error: 'missing' }, { status: 404 });
     if (url.pathname.endsWith('/copy') && init.method === 'POST') { const copy = { ...file, ...JSON.parse(String(init.body)), id: 'copy-' + files.length }; files.push(copy); return Response.json(copy); }
+    if (init.method === 'DELETE') { files.splice(files.indexOf(file), 1); return new Response(null, { status: 204 }); }
     if (init.method === 'PATCH') { Object.assign(file, JSON.parse(String(init.body || '{}'))); if (url.searchParams.has('addParents')) file.parents = [url.searchParams.get('addParents')!]; return Response.json(file); }
     if (url.searchParams.get('alt') === 'media' || url.pathname.endsWith('/export')) return new Response('content!', { status: new Headers(init.headers).has('Range') ? 206 : 200, headers: { 'Content-Type': file.mimeType, 'Content-Length': '8', 'Content-Range': 'bytes 0-7/8', ETag: 'test-etag' } });
     return Response.json(file);

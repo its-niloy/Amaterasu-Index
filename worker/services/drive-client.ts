@@ -6,6 +6,9 @@ import { forgetToken, oauth, tokenKey } from './oauth';
 import { settings } from '../settings';
 export const API = 'https://www.googleapis.com/drive/v3';
 export const FILE_FIELDS = 'id,name,mimeType,parents,size,modifiedTime,createdTime,md5Checksum,trashed,driveId,shortcutDetails(targetId,targetMimeType),capabilities(canDownload,canRename,canTrash,canMoveItemWithinDrive)';
+/** Left on everything trashed through the index, so "Empty trash" can tell it from what was deleted in Google Drive itself. */
+// shortcut: restoring in Google Drive leaves the mark, so a later delete there counts as ours too; Google offers no way to tell them apart.
+export const TRASH_MARK = 'amaterasuTrashed';
 export const FOLDER_SIZE_PAGE_BUDGET = 40;
 /** What folder pages list. Forms and Sites can't be downloaded, so Google Drive Index hides them too. */
 export const LISTED = "trashed = false and name != '.password' and mimeType != 'application/vnd.google-apps.form' and mimeType != 'application/vnd.google-apps.site'";
@@ -102,7 +105,8 @@ export class DriveClient {
       if (response.status === 400) throw new HTTPException(400, { message: 'Google Drive did not understand this request. Reload the page and try again.' });
       throw new HTTPException(response.status === 404 ? 404 : response.status === 403 ? 403 : 502, { message: response.status === 404 ? 'This item is no longer available.' : response.status === 403 ? 'Google Drive refused access. Check the account scope and folder permissions.' : `Google Drive could not complete the request (HTTP ${response.status}). Try again.` });
     }
-    return response.json() as Promise<T>;
+    // A deletion answers with nothing.
+    return (response.status === 204 ? undefined : await response.json()) as T;
   }
   async file(id: string) { return this.files.remember(`file:${validId(id)}`, () => this.json<DriveFile>(`/files/${id}`, { fields: FILE_FIELDS }), STABLE_TTL); }
   async root() {

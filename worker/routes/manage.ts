@@ -4,7 +4,7 @@ import type { AppEnv, DriveFile } from '../types';
 import { FOLDER_MIME, type MutationResult } from '../../shared/types';
 import { requireAdmin } from '../middleware/auth';
 import type { Context } from 'hono';
-import { cleanName, quote, readJson, validId, type DriveClient } from '../services/drive-client';
+import { cleanName, quote, readJson, validId, TRASH_MARK, type DriveClient } from '../services/drive-client';
 import { record } from '../services/activity';
 const manage = new Hono<AppEnv>();
 manage.use('*', requireAdmin);
@@ -41,12 +41,12 @@ manage.patch('/rename', async c => {
 async function batch(c: Context<AppEnv>, mode: 'move' | 'copy' | 'trash') {
   const client = c.get('drive'), body = await readJson<Body>(c.req.raw), changed: { id: string; name: string }[] = [];
   if (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 12) throw new HTTPException(400, { message: 'Send between 1 and 12 selected IDs per request. Larger selections must be split into groups of 12.' });
-  const ids = [...new Set(body.ids.map(validId))], source = await client.folderAt(body.path, body.folderId), target = mode === 'trash' ? null : await client.folderAt(body.to, body.toId);
+  const ids = [...new Set(body.ids.map(validId))], source = mode === 'trash' && body.path === '' ? null : await client.folderAt(body.path, body.folderId), target = mode === 'trash' ? null : await client.folderAt(body.to, body.toId);
   // Reserve three calls per move and two per trash before any write, including on deep paths.
   if (client.remaining() < ids.length * (target ? 3 : 2)) throw new HTTPException(422, { message: 'Select fewer items in this deeply nested folder and try again.' });
   const names = new Set<string>();
   const planned = await Promise.allSettled(ids.map(async id => {
-    const file = await client.child(id, source.folder.id);
+    const file = source ? await client.child(id, source.folder.id) : await liveItem(client, id);
     if (mode === 'copy') {
       // Drive's API copies files only; a folder copy would need one call per nested item.
       if (file.mimeType === FOLDER_MIME) throw new HTTPException(400, { message: `“${file.name}” is a folder. Google Drive can only copy files.` });
@@ -71,9 +71,9 @@ async function batch(c: Context<AppEnv>, mode: 'move' | 'copy' | 'trash') {
       if (!plan.value.skip) {
         const { file } = plan.value;
         if (mode === 'copy') { const name = (plan.value as { name: string }).name, copy = await client.json<DriveFile>(`/files/${file.id}/copy`, { fields: 'id' }, { method: 'POST', body: JSON.stringify({ name, parents: [target!.folder.id] }) }); changed.push({ id: copy.id, name }); client.invalidateFolder(target!.folder.id); return { id: ids[i], ok: true }; }
-        await client.json(`/files/${file.id}`, target ? { addParents: target.folder.id, removeParents: file.parents!.join(','), fields: 'id' } : { fields: 'id' }, { method: 'PATCH', body: JSON.stringify(target ? {} : { trashed: true }) });
+        await client.json(`/files/${file.id}`, target ? { addParents: target.folder.id, removeParents: file.parents!.join(','), fields: 'id' } : { fields: 'id' }, { method: 'PATCH', body: JSON.stringify(target ? {} : { trashed: true, appProperties: { [TRASH_MARK]: '1' } }) });
         // Invalidate as each write finishes, including partial batches.
-        changed.push({ id: file.id, name: file.name }); client.invalidateFolder(source.folder.id);
+        changed.push({ id: file.id, name: file.name }); client.invalidateFolder(file.parents![0]);
       }
       return { id: ids[i], ok: true };
     } catch (error) { return failed(client, ids[i], error); }
@@ -87,6 +87,13 @@ manage.patch('/move', async c => {
   return c.json({ results }, results.some(r => !r.ok) ? 207 : 200);
 });
 manage.post('/trash', async c => { const results = await batch(c, 'trash'); return c.json({ results }, results.some(r => !r.ok) ? 207 : 200); });
+async function liveItem(client: DriveClient, id: string) {
+  const file = await client.json<DriveFile>(`/files/${id}`, { fields: 'id,name,parents,trashed,capabilities(canTrash,canDelete)' });
+  if (file.name.toLowerCase() === '.password') throw new HTTPException(404, { message: 'Item not found inside this index.' });
+  if (file.trashed) throw new HTTPException(409, { message: `“${file.name}” is already in Trash.` });
+  await client.contained(file.parents?.[0] || '');
+  return file;
+}
 // Undo for trash. Only items trashed out of the folder the page is showing come back, so an ID can't restore anything else.
 // The Trash page sends an empty path, and then the item's folder must be inside this index.
 manage.post('/restore', async c => {
@@ -99,12 +106,35 @@ manage.post('/restore', async c => {
       const file = await client.json<DriveFile>(`/files/${id}`, { fields: 'id,name,parents,trashed' });
       if (!folder) await client.contained(file.parents?.[0] || '');
       else if (!file.parents?.includes(folder.id)) throw new HTTPException(404, { message: 'This item is no longer in the selected folder.' });
-      if (file.trashed) { await client.json(`/files/${id}`, { fields: 'id' }, { method: 'PATCH', body: JSON.stringify({ trashed: false }) }); changed.push(file); }
+      if (file.trashed) { await client.json(`/files/${id}`, { fields: 'id' }, { method: 'PATCH', body: JSON.stringify({ trashed: false, appProperties: { [TRASH_MARK]: null } }) }); changed.push(file); }
       return { id, ok: true };
     } catch (error) { return failed(client, id, error); }
   }));
   client.invalidatePath('/'); record(c, 'restore', changed);
   return c.json({ results }, results.some(r => !r.ok) ? 207 : 200);
 });
+// "Empty trash" sends the items deleted through this index, a few at a time. Google's own command would empty the whole
+// account's trash. Nothing brings these back, so each one is read fresh and checked first.
+async function erase(c: Context<AppEnv>, live: boolean) {
+  const client = c.get('drive'), body = await readJson<Body>(c.req.raw), erased: DriveFile[] = [];
+  if (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 12) throw new HTTPException(400, { message: 'Send between 1 and 12 IDs per request.' });
+  const results: MutationResult[] = await Promise.all([...new Set(body.ids.map(validId))].map(async id => {
+    try {
+      const file = live ? await liveItem(client, id) : await client.json<DriveFile>(`/files/${id}`, { fields: 'id,name,parents,trashed,explicitlyTrashed,appProperties,capabilities(canDelete)' });
+      if (!live) {
+        if (!file.trashed || file.explicitlyTrashed === false) throw new HTTPException(409, { message: `“${file.name}” is not in the trash itself, so it was kept.` });
+        if (!file.appProperties?.[TRASH_MARK]) throw new HTTPException(409, { message: `“${file.name}” was not deleted through this index, so it was kept.` });
+        await client.contained(file.parents?.[0] || '');
+      }
+      if (file.capabilities?.canDelete === false) throw new HTTPException(403, { message: `Google Drive lets only the owner or a manager delete “${file.name}” for good.` });
+      await client.json(`/files/${id}`, {}, { method: 'DELETE' }); erased.push(file);
+      return { id, ok: true };
+    } catch (error) { return failed(client, id, error); }
+  }));
+  client.added(); record(c, 'erase', erased);
+  return c.json({ results }, results.some(r => !r.ok) ? 207 : 200);
+}
+manage.post('/erase', c => erase(c, false));
+manage.post('/erase-live', c => erase(c, true));
 manage.post('/copy', async c => { const results = await batch(c, 'copy'); return c.json({ results }, results.some(r => !r.ok) ? 207 : 200); });
 export default manage;

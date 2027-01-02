@@ -111,7 +111,7 @@ The interface uses the **Amaterasu** design system: Mona Sans type, the Blackfla
 | **🔍 Search** | Live suggestions as you type · filters like `type:video`, `size:>100MB` and `after:2026-01` · search inside documents · date filter and sorting · past searches · subfolder search · optional search across every drive at once |
 | **👀 Previews** | Video and audio players that keep playing while you browse · Word, Excel and PowerPoint, drawn in the browser · images · PDFs · text and Markdown (active HTML disabled) · Google Docs, Sheets and Slides as Office or PDF downloads |
 | **📥 Downloads** | Streamed through the Worker · resumable (range requests) · multi-select download · optional separate download domain with expiring signed links · video or audio downloads can be turned off |
-| **📤 Admin tools** | Resumable chunked uploads · upload from a link · guest links with an end date and password · **Activity history** of sign-ins, downloads and changes (needs a free D1 database) · create folders · rename · move · trash with **Undo** and a **Trash** page to restore from for 30 days · works only with full Drive access · **Storage map** of what takes up space (read-only indexes too) |
+| **📤 Admin tools** | Resumable chunked uploads · upload from a link · guest links with an end date and password · **Activity history** of sign-ins, downloads and changes (needs a free D1 database) · create folders · rename · move · trash with **Undo** and a **Trash** page to restore from for 30 days, or to empty · works only with full Drive access · **Storage map** of what takes up space (read-only indexes too) |
 | **👥 Access** | Public or private · any number of visitor accounts · Google sign-in for emails or `@domains` · Google accounts as admins · session length from 8 hours to 90 days · optional read-only WebDAV for TVs, VLC and Kodi |
 | **🎨 Look** | Dark, light or match-device default · seven accent tints · hide sizes, dates or storage · show a folder's `README.md` · custom footer and "Request access" link |
 | **☁ Deployment** | One paste-in `worker.js` from the generator · or Wrangler · or GitHub Actions on every push · no database, no server |
@@ -427,6 +427,8 @@ Search covers the open folder by default. Tick **Include subfolders** to go deep
 
 Tick files in list or grid view and a toolbar appears: download them all, copy share links, or save a text file of download links. Admins with full access can also **move** or **trash** the selection. Your browser may ask to allow multiple downloads.
 
+In file lists and the Storage map, **Ctrl-click** (or **Cmd-click** on macOS) toggles items and **Shift-click** selects a range. With admin write access, **Delete** moves the selection to Trash and **Shift+Delete** permanently deletes it after confirmation. In Trash, **Shift+Delete** applies only to selected items marked ?deleted in this index.?
+
 ### 📤 Upload (admins)
 
 Sign in, open a folder, then **Upload files**. Up to six files go at once (three when they are large), a dropped connection is picked up again by itself, and each one can be paused or cancelled. Keep the tab open until they finish. If it closes or reloads, add the same files to the same folder within six days and they continue from where Drive left off.
@@ -469,7 +471,7 @@ Open **Storage map** in the sidebar to see what takes up space, like WizTree for
 - Pick a **file type** to highlight it, or switch to **Largest files** for the top 100.
 - **Stop** a long scan at any time and **Continue** later. The result stays until you reload or sign out; **Scan again** picks up changes made elsewhere.
 
-Trash is the only way to delete here. Open **Trash** in the sidebar to see what was deleted and **Restore** it. Space is freed once Google Drive's trash is emptied. The map needs a tablet or computer, so phones don't show it.
+The **Trash** action moves items to Google Drive?s trash. Open **Trash** in the sidebar to see what was deleted, **Restore** it, or choose **Empty trash** to delete it for good and free the space. That only touches items deleted **through this index** (marked "deleted in this index"); files deleted in Google Drive itself stay in its trash, and so does anything trashed here before this rule was added. The map needs a tablet or computer, so phones don't show it.
 
 ---
 

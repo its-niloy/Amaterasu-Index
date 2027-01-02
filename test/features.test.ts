@@ -5,6 +5,7 @@ import { signSession } from '../worker/middleware/auth';
 import { checkSource, sourceName } from '../worker/services/link-source';
 import { searchFilters } from '../worker/routes/drive';
 import { fakeDrive } from './fake-drive';
+import { selectRange } from '../ui/src/lib/selection';
 import { FOLDER_MIME, type DriveFile } from '../shared/types';
 
 const SITE = 'https://index.test', SHORTCUT = 'application/vnd.google-apps.shortcut';
@@ -12,6 +13,34 @@ type Fake = ReturnType<typeof fakeDrive>;
 const admin = async (fake: Fake) => ({ Cookie: `amaterasu_admin=${await signSession(fake.env)}`, 'Content-Type': 'application/json' });
 const post = (body: unknown, headers: Record<string, string> = { 'Content-Type': 'application/json' }, method = 'POST') => ({ method, headers, body: JSON.stringify(body) });
 const names = (data: any) => data.files.map((f: DriveFile) => f.name);
+
+test('modifier selection uses the visible order and keeps its range anchor', () => {
+  const order = ['a', 'b', 'c', 'd'];
+  const modifiers = { ctrlKey: false, metaKey: false, shiftKey: false };
+  assert.deepEqual(selectRange(['a', 'c'], order, 'c', 'c', { ...modifiers, ctrlKey: true }), ['a']);
+  assert.deepEqual(selectRange(['c'], order, 'c', 'a', { ...modifiers, shiftKey: true }), ['a', 'b', 'c']);
+  assert.deepEqual(selectRange(['d'], order, 'a', 'b', { ...modifiers, shiftKey: true, ctrlKey: true }), ['d', 'a', 'b']);
+  assert.deepEqual(selectRange(['d'], order, 'hidden', 'b', { ...modifiers, shiftKey: true }), ['b']);
+});
+
+test('keyboard deletion is admin-only and checks each live item against the index', async t => {
+  const fake = fakeDrive();
+  t.mock.method(globalThis, 'fetch', fake.fetcher);
+  fake.files.push(
+    { id: 'gone', name: 'Already in Trash', mimeType: 'text/plain', parents: ['folder-a'], trashed: true },
+    { id: 'kept', name: 'Cannot delete', mimeType: 'text/plain', parents: ['folder-a'], capabilities: { canDelete: false } },
+  );
+  const headers = await admin(fake);
+  const remove = (route: string, ids: string[], auth?: typeof headers) =>
+    app.request(SITE + '/api/manage/' + route, post({ path: '', ids }, auth), fake.env);
+  assert.equal((await remove('erase-live', ['file-a'])).status, 401);
+  assert.equal((await remove('trash', ['file-a'], headers)).status, 200);
+  assert.equal(fake.files.find(file => file.id === 'file-a')?.appProperties?.amaterasuTrashed, '1');
+  assert.equal((await remove('restore', ['file-a'], headers)).status, 200);
+  const response = await remove('erase-live', ['file-a', 'outside', 'root-id', 'gone', 'kept'], headers);
+  assert.equal(response.status, 207);
+  assert.deepEqual(fake.calls.filter(call => call.init.method === 'DELETE').map(call => call.url.pathname), ['/drive/v3/files/file-a']);
+});
 
 test('a shortcut shows its target only when the target is inside the index, and managing it leaves the target alone', async t => {
   const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
@@ -62,6 +91,25 @@ test('the trash page lists what was deleted inside this index, and restores only
   assert.ok(['inner', 'foreign'].every(id => fake.files.find(f => f.id === id)!.trashed));
   assert.equal((await restore(['gone', 'gone-folder'])).status, 200);
   assert.deepEqual(names(await list()), []); assert.equal(fake.files.find(f => f.id === 'gone')!.trashed, false);
+});
+
+test('emptying the trash deletes for good only what was trashed through this index', async t => {
+  const fake = fakeDrive(); t.mock.method(globalThis, 'fetch', fake.fetcher);
+  const item = (id: string, parent: string, extra = {}) => fake.files.push({ id, name: id, mimeType: 'text/plain', parents: [parent], trashed: true, appProperties: { amaterasuTrashed: '1' }, ...extra });
+  item('foreign', 'outside-root'); item('elsewhere', 'folder-a', { appProperties: undefined }); item('inner', 'folder-a', { explicitlyTrashed: false }); item('not-mine', 'folder-a', { capabilities: { canDelete: false } });
+  fake.files.push({ id: 'gone', name: 'gone', mimeType: 'text/plain', parents: ['folder-a'] }, { id: 'back', name: 'back', mimeType: 'text/plain', parents: ['folder-a'] });
+  const ids = ['gone', 'foreign', 'inner', 'not-mine', 'elsewhere', 'file-a', 'folder-a'], erase = (headers?: Record<string, string>, env = fake.env) => app.request(SITE + '/api/manage/erase', post({ path: '', ids }, headers), env), headers = await admin(fake);
+  // The mark comes from trashing here, and restoring takes it away again.
+  const manage = (route: string, path: string, list: string[]) => app.request(SITE + '/api/manage/' + route, post({ path, ids: list }, headers), fake.env);
+  await manage('trash', '/Projects/', ['gone', 'back']); await manage('restore', '', ['back']); assert.ok(!fake.files.find(f => f.id === 'back')!.appProperties!.amaterasuTrashed);
+  const list = async (query: string) => (await (await app.request(SITE + '/api/trash' + query, { headers }, fake.env)).json() as any).files.map((f: DriveFile) => [f.id, f.deletedHere, f.appProperties]);
+  assert.deepEqual(await list('?here=1'), [['not-mine', true, undefined], ['gone', true, undefined]]);
+  assert.deepEqual((await list('')).find((f: any) => f[0] === 'elsewhere'), ['elsewhere', false, undefined]);
+  assert.equal((await erase()).status, 401); assert.ok(!fake.calls.some(c => c.init.method === 'DELETE'));
+  const { results } = await (await erase(headers)).json() as any;
+  assert.deepEqual(results.map((r: any) => r.status || 'deleted'), ['deleted', 404, 409, 403, 409, 409, 409]);
+  assert.deepEqual(fake.calls.filter(c => c.init.method === 'DELETE').map(c => c.url.pathname), ['/drive/v3/files/gone']);
+  assert.ok(ids.slice(1).every(id => fake.files.some(f => f.id === id)));
 });
 
 test('search looks inside documents, filters by date and sorts', async t => {

@@ -18,11 +18,12 @@ export function describe({ action, who, detail }: ActivityEntry): { icon: IconNa
     case 'copy': return { icon: 'copy', who: person, did: 'copied', after: `to “${detail}”` };
     case 'trash': return { icon: 'trash', who: person, did: 'moved', after: 'to trash' };
     case 'restore': return { icon: 'undo', who: person, did: 'restored', after: 'from trash' };
+    case 'erase': return { icon: 'trash', who: person, did: 'deleted', after: 'for good' };
     case 'guest-link': { const [ends, password] = detail.split(' '); return { icon: 'guest', who: person, did: 'made a guest link for', after: `until ${date(new Date(Number(ends)).toISOString())}${password ? ', with a password' : ''}` }; }
   }
 }
 export const ROLES: Record<ActivityRole, string> = { admin: 'Administrator', visitor: 'Visitor account', guest: 'Guest' };
-export const ACTIONS: Record<ActivityAction, string> = { 'sign-in': 'sign-ins', 'sign-in-failed': 'failed sign-ins', error: 'errors', download: 'downloads', upload: 'uploads', folder: 'new folders', rename: 'renames', move: 'moves', copy: 'copies', trash: 'moved to trash', restore: 'restored', 'guest-link': 'guest links made' };
+export const ACTIONS: Record<ActivityAction, string> = { 'sign-in': 'sign-ins', 'sign-in-failed': 'failed sign-ins', error: 'errors', download: 'downloads', upload: 'uploads', folder: 'new folders', rename: 'renames', move: 'moves', copy: 'copies', trash: 'moved to trash', restore: 'restored', erase: 'deleted for good', 'guest-link': 'guest links made' };
 /** Entries in order, split where the day changes. */
 export function byDay(entries: ActivityEntry[], now = new Date()) {
   const key = (d: Date) => d.toDateString(), yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);

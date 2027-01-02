@@ -15,6 +15,10 @@ export interface DriveFile {
   trashed?: boolean;
   /** False for an item that is only in the trash because its folder is. */
   explicitlyTrashed?: boolean;
+  /** Notes this index keeps on a file in Google Drive. Only its own OAuth client can read them. */
+  appProperties?: Record<string, string | null>;
+  /** On the Trash page: it was deleted through the index, so "Empty trash" may delete it for good. */
+  deletedHere?: boolean;
   driveId?: string;
   thumbnailLink?: string;
   /** Signed link on the separate download domain, when one is configured. */
@@ -27,7 +31,7 @@ export interface DriveFile {
   /** Set on a Drive shortcut: the item it opens. `id` stays the shortcut's own, so renaming or trashing never touches that item. */
   targetId?: string;
   shortcutDetails?: { targetId: string; targetMimeType?: string };
-  capabilities?: { canDownload?: boolean; canRename?: boolean; canTrash?: boolean; canMoveItemWithinDrive?: boolean };
+  capabilities?: { canDownload?: boolean; canRename?: boolean; canTrash?: boolean; canDelete?: boolean; canMoveItemWithinDrive?: boolean };
 }
 /** `incomplete`: the drive has more folders than one request can look through. */
 export interface DriveListResponse { files: DriveFile[]; nextPageToken?: string; incomplete?: boolean }
@@ -52,7 +56,7 @@ export interface ScanCursor { token: string; folders: number; more: boolean }
 export interface ScanPage { root?: { id: string; name: string; path: string }; files: DriveFile[]; next: ScanCursor[] }
 export interface SharedItem { locked: boolean; expires: number; file?: DriveFile }
 export interface SharedListing extends DriveListResponse { breadcrumbs: { id: string; name: string }[] }
-export type ActivityAction = 'sign-in' | 'sign-in-failed' | 'error' | 'download' | 'upload' | 'folder' | 'rename' | 'move' | 'copy' | 'trash' | 'restore' | 'guest-link';
+export type ActivityAction = 'sign-in' | 'sign-in-failed' | 'error' | 'download' | 'upload' | 'folder' | 'rename' | 'move' | 'copy' | 'trash' | 'restore' | 'erase' | 'guest-link';
 /** `who` is empty when nobody was signed in. `detail` depends on the action: the old name, the target folder, how someone signed in. */
 export interface ActivityEntry { id: number; at: number; who: string; action: ActivityAction; item: string; itemId: string; detail: string }
 export type ActivityRole = 'admin' | 'visitor' | 'guest';

@@ -4,7 +4,7 @@ import type { AppEnv, DriveAboutResponse, DriveFile, DriveListResponse } from '.
 import { FOLDER_MIME, SCAN_FOLDERS, type ScanCursor, type ScanPage } from '../../shared/types';
 import { requireAdmin } from '../middleware/auth';
 import { seal, unseal } from '../services/seal';
-import { quote, validId, FILE_FIELDS, LISTED, VISIBLE, type DriveClient } from '../services/drive-client';
+import { quote, validId, FILE_FIELDS, LISTED, TRASH_MARK, VISIBLE, type DriveClient } from '../services/drive-client';
 import { downloadLinks } from '../services/links';
 import { settings } from '../settings';
 import { requireFolderAccess, unlockFolder, hideLocked, measurable, openedRoot } from '../services/folder-passwords';
@@ -267,17 +267,17 @@ drive.get('/recent', async c => {
   await decorate(c, page.files);
   return c.json(page);
 });
-// What was deleted from a drive. Never cached, because people also delete in Google Drive itself.
+// What was deleted from a drive, or with `here=1` only what was deleted through this index. Never cached, because people also delete in Google Drive itself.
 drive.get('/trash', requireAdmin, async c => {
-  const client = c.get('drive'); let page: DriveListResponse = { files: [], nextPageToken: c.req.query('pageToken') || '' };
+  const client = c.get('drive'), only = c.req.query('here') === '1' ? `appProperties has { key='${TRASH_MARK}' and value='1' }` : ''; let page: DriveListResponse = { files: [], nextPageToken: c.req.query('pageToken') || '' };
   // Everything inside a deleted folder is listed too. A page can hold nothing else, so it reads on until something shows.
   do {
-    page = await findInDrive(client, '', page.nextPageToken || '', 100, 'modifiedTime desc', "trashed = true and name != '.password'", FILE_FIELDS + ',explicitlyTrashed');
+    page = await findInDrive(client, only, page.nextPageToken || '', 100, 'modifiedTime desc', "trashed = true and name != '.password'", FILE_FIELDS + ',explicitlyTrashed,appProperties');
     page.files = page.files.filter(file => file.explicitlyTrashed !== false);
   } while (!page.files.length && page.nextPageToken && client.remaining() > 24);
   // Where each item was. shortcut: looks up 20 folders a page; items from others show without their place.
   const places = new Map(await Promise.all([...new Set(page.files.map(file => file.parents?.[0] || ''))].filter(Boolean).slice(0, 20).map(async id => [id, await client.contained(id).then(at => at.path, () => '')] as const)));
-  for (const file of page.files) { file.path = places.get(file.parents?.[0] || '') || undefined; file.drive = client.index; }
+  for (const file of page.files) { file.path = places.get(file.parents?.[0] || '') || undefined; file.drive = client.index; file.deletedHere = !!file.appProperties?.[TRASH_MARK]; delete file.appProperties; }
   return c.json(page);
 });
 drive.get('/quota', async c => {
